@@ -11,6 +11,7 @@ use models::picklist::PicklistValue;
 use models::log::Log;
 use models::project::Project;
 use models::project_link::ProjectLink;
+use models::value_link::ValueLink;
 
 pub struct AppState(Mutex<Connection>);
 
@@ -123,6 +124,34 @@ fn delete_project_link(state: State<AppState>, id: i64) -> Result<(), String> {
     db::project_link_repo::delete(&conn, id).map_err(|e| e.to_string())
 }
 
+// ── Category Value Links ──────────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_value_links(state: State<AppState>) -> Result<Vec<ValueLink>, String> {
+    let conn = state.0.lock().unwrap();
+    db::value_link_repo::list_all(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_value_link(state: State<AppState>, mut link: ValueLink) -> Result<ValueLink, String> {
+    let conn = state.0.lock().unwrap();
+    let id = db::value_link_repo::insert(&conn, &link).map_err(|e| e.to_string())?;
+    link.id = id;
+    Ok(link)
+}
+
+#[tauri::command]
+fn update_value_link(state: State<AppState>, link: ValueLink) -> Result<(), String> {
+    let conn = state.0.lock().unwrap();
+    db::value_link_repo::update(&conn, &link).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_value_link(state: State<AppState>, id: i64) -> Result<(), String> {
+    let conn = state.0.lock().unwrap();
+    db::value_link_repo::delete(&conn, id).map_err(|e| e.to_string())
+}
+
 // ── Logs ──────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -188,6 +217,7 @@ pub fn run() {
             get_all_picklists, create_picklist_value, update_picklist_value, delete_picklist_value, replace_log_type,
             get_projects, create_project, update_project, delete_project, clone_project,
             get_project_links, create_project_link, update_project_link, delete_project_link,
+            get_value_links, create_value_link, update_value_link, delete_value_link,
             get_logs, create_log, update_log, delete_log,
         ])
         .run(tauri::generate_context!())

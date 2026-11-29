@@ -65,6 +65,17 @@ pub fn delete(conn: &Connection, id: i64) -> Result<()> {
             format!("This value is used by {} item(s) and cannot be deleted.", in_use)
         ));
     }
+    // Its links would be lost with it: they must be deleted first, on purpose.
+    let links: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM category_value_links WHERE value_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?;
+    if links > 0 {
+        return Err(rusqlite::Error::InvalidParameterName(
+            format!("This value has {} link(s). Delete them first (Settings → Category Links).", links)
+        ));
+    }
     conn.execute("DELETE FROM user_customizable_input WHERE id = ?1", params![id])?;
     Ok(())
 }

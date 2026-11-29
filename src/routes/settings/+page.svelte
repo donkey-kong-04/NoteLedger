@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { settings, picklists, projects, logs, saveSettings, createPicklistValue, updatePicklistValue, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
+  import { settings, picklists, projects, logs, valueLinks, saveSettings, createPicklistValue, updatePicklistValue, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
   import { CAT_COLORS } from '$lib/types';
-  import type { PicklistValue, Project, Density } from '$lib/types';
+  import type { PicklistValue, Project, Density, ValueLink } from '$lib/types';
   import { dateKey } from '$lib/calendar';
+  import { CAT_TYPES, compareLabels, projectsWithValue } from '$lib/links';
+  import Badge from '$lib/components/Badge.svelte';
+  import LinkChip from '$lib/components/LinkChip.svelte';
+  import LinkEditor from '$lib/components/LinkEditor.svelte';
 
   // Local copies for editing
   let cat1Label = $settings.category1_label;
@@ -21,6 +25,7 @@
   const SECTIONS = [
     { id: 'appearance', label: 'Appearance' },
     { id: 'categories', label: 'Category Labels' },
+    { id: 'catlinks', label: 'Category Links' },
     { id: 'logtypes', label: 'Log Types' },
     { id: 'projects', label: 'Projects' },
   ] as const;
@@ -166,6 +171,36 @@
     } catch (e: any) { projectError = String(e); }
   }
 
+  // ── Category links ──
+  // Every category value with its links (A-Z) and how many projects carry it
+  // (the cards its links show on, templates aside).
+  // The filter matches value names and link labels (case-insensitive).
+  let linkFilter = '';
+  $: linkQuery = linkFilter.trim().toLowerCase();
+  $: liveProjectList = $projects.filter(p => !p.is_template);
+  $: linkCats = CAT_TYPES.map((key, i) => ({
+    key,
+    label: [$settings.category1_label, $settings.category2_label, $settings.category3_label, $settings.category4_label][i],
+    rows: $picklists
+      .filter(v => v.picklist_type === key)
+      .sort(compareLabels)
+      .map(value => ({
+        value,
+        links: $valueLinks.filter(l => l.value_id === value.id).sort(compareLabels),
+        projectCount: projectsWithValue(liveProjectList, value.id).length,
+      }))
+      .filter(r => !linkQuery
+        || r.value.label.toLowerCase().includes(linkQuery)
+        || r.links.some(l => l.label.toLowerCase().includes(linkQuery))),
+  })).filter(c => !linkQuery || c.rows.length > 0);
+
+  // Link Editor: edit `link`, or create a link for `valueId`.
+  let linkEditor: { link: ValueLink | null; valueId: number | null } | null = null;
+
+  function projectCountLabel(n: number) {
+    return n === 1 ? '1 project' : `${n} projects`;
+  }
+
   function projectLabel(p: Project): string {
     if (p.parent_id === null) return p.title;
     const parent = $projects.find(x => x.id === p.parent_id);
@@ -244,6 +279,48 @@
               </div>
             {/each}
           </div>
+        </div>
+      {/if}
+
+      {#if activeSection === 'catlinks'}
+        <div class="content-section">
+          <h3 class="content-title">Category Links</h3>
+          <p class="content-hint">Attach links to category values. A value's links show on the card of every project that has the value, highlighted in the category color — and can be added, edited and deleted from those cards too (<em>＋ Link</em>). A value can't be deleted while it still has links.</p>
+
+          <input class="link-filter" type="search" bind:value={linkFilter} placeholder="Filter values or links…"
+            on:keydown={e => e.key === 'Escape' && (linkFilter = '')} />
+          {#if linkQuery && linkCats.length === 0}
+            <p class="link-cat-empty">No value or link matches “{linkFilter.trim()}”.</p>
+          {/if}
+
+          {#each linkCats as cat (cat.key)}
+            <div class="link-cat">
+              <div class="link-cat-header">
+                <span class="cat-dot" style="background: {CAT_COLORS[cat.key]?.hex}"></span>
+                <span class="link-cat-label" style="color: {CAT_COLORS[cat.key]?.hex}">{cat.label}</span>
+              </div>
+              {#if cat.rows.length === 0}
+                <p class="link-cat-empty">No values yet — add them from the filter drawer or a Log/Project Editor.</p>
+              {:else}
+                <div class="item-list">
+                  {#each cat.rows as row (row.value.id)}
+                    <div class="item-row value-row">
+                      <Badge label={row.value.label} catType={cat.key} selected={true} clickable={false} />
+                      <div class="value-links">
+                        {#each row.links as link (link.id)}
+                          <LinkChip label={link.label} url={link.url} catType={cat.key}
+                            on:edit={() => linkEditor = { link, valueId: null }} />
+                        {/each}
+                      </div>
+                      <span class="usage">{projectCountLabel(row.projectCount)}</span>
+                      <button class="row-btn" on:click={() => linkEditor = { link: null, valueId: row.value.id }}
+                        title="Add a link to {row.value.label}">+ Link</button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/each}
         </div>
       {/if}
 
@@ -368,6 +445,15 @@
 
     </div>
   </div>
+
+  {#if linkEditor}
+    <LinkEditor
+      link={linkEditor.link}
+      kind="value"
+      valueId={linkEditor.valueId}
+      on:close={() => linkEditor = null}
+    />
+  {/if}
 </div>
 
 <style>
@@ -501,6 +587,29 @@
     transition: border-color 0.15s;
   }
   .label-row input:focus { border-color: var(--accent); }
+
+  /* Category links */
+  .link-cat { display: flex; flex-direction: column; gap: 8px; }
+  .link-cat + .link-cat { margin-top: 8px; }
+  .link-cat-header { display: flex; align-items: center; gap: 8px; }
+  .link-cat-label {
+    font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  .link-cat-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+  .link-filter {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px;
+    color: var(--text); font-size: 14px; font-family: inherit;
+    outline: none; transition: border-color 0.15s;
+  }
+  .link-filter:focus { border-color: var(--accent); }
+  /* Denser than the other settings rows: categories can hold many values. */
+  .value-row { flex-wrap: wrap; min-height: 36px; padding: 6px 12px; }
+  .value-links {
+    flex: 1; min-width: 0;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  }
 
   /* Log types / Projects shared list styles */
   .item-list { display: flex; flex-direction: column; gap: 6px; }

@@ -6,8 +6,8 @@
   import LogEditor from '$lib/components/LogEditor.svelte';
   import ProjectEditor from '$lib/components/ProjectEditor.svelte';
   import LinkEditor from '$lib/components/LinkEditor.svelte';
-  import { settings, picklists, logs, projectLinks, loadAll, pendingProjectFocus, selProject, clearFilters, liveProjects, matchingLogs, projectVisibility } from '$lib/store';
-  import type { Log, Project, ProjectLink } from '$lib/types';
+  import { settings, picklists, logs, projectLinks, valueLinks, loadAll, pendingProjectFocus, selProject, clearFilters, liveProjects, matchingLogs, projectVisibility } from '$lib/store';
+  import type { Log, Project, ProjectLink, ValueLink } from '$lib/types';
   import { densityStyle as densityStyleFor } from '$lib/density';
   import { dateKey } from '$lib/calendar';
 
@@ -16,9 +16,10 @@
   let showEditor = false;
   let editorProject: Project | null = null;
   let showProjectEditor = false;
-  let editorLink: ProjectLink | null = null;
-  let editorLinkProjectId: number = 0;
-  let editorLinkProjectTitle: string = '';
+  // Link Editor: a project link or a category value link, opened from a card.
+  let editorLink: ProjectLink | ValueLink | null = null;
+  let editorLinkKind: 'project' | 'value' = 'project';
+  let editorLinkProjectId: number | null = null;
   let showLinkEditor = false;
 
 
@@ -106,16 +107,22 @@
 
   function openNewLink(e: CustomEvent<Project>) {
     editorLink = null;
+    editorLinkKind = 'project';
     editorLinkProjectId = e.detail.id;
-    editorLinkProjectTitle = e.detail.title;
     showLinkEditor = true;
   }
 
   function openEditLink(e: CustomEvent<ProjectLink>) {
     editorLink = e.detail;
-    const proj = visProjects.find(p => p.id === e.detail.project_id);
+    editorLinkKind = 'project';
     editorLinkProjectId = e.detail.project_id;
-    editorLinkProjectTitle = proj?.title ?? '';
+    showLinkEditor = true;
+  }
+
+  function openEditValueLink(e: CustomEvent<{ link: ValueLink; project: Project }>) {
+    editorLink = e.detail.link;
+    editorLinkKind = 'value';
+    editorLinkProjectId = e.detail.project.id;
     showLinkEditor = true;
   }
 
@@ -166,6 +173,7 @@
             allLogsTotal={$logs}
             allProjects={visProjects}
             allLinks={$projectLinks}
+            allValueLinks={$valueLinks}
             {visibleProjectIds}
             {ancestorOnlyProjectIds}
             {collapseSignal}
@@ -178,6 +186,7 @@
             on:newLogInProject={openNewLogInProject}
             on:newLink={openNewLink}
             on:editLink={openEditLink}
+            on:editValueLink={openEditValueLink}
           />
         {/each}
 
@@ -215,8 +224,8 @@
   {#if showLinkEditor}
     <LinkEditor
       link={editorLink}
+      kind={editorLinkKind}
       projectId={editorLinkProjectId}
-      projectTitle={editorLinkProjectTitle}
       on:close={closeLinkEditor}
     />
   {/if}

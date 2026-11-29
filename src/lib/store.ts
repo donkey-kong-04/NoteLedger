@@ -2,7 +2,7 @@ import { writable, derived } from 'svelte/store';
 import { parseSearchTokens, logMatchesSearch } from './search';
 import { logMatchesSlot, computeVisibility } from './filters';
 import { invoke } from '@tauri-apps/api/core';
-import type { UserSettings, PicklistValue, Log, Project, ProjectLink } from './types';
+import type { UserSettings, PicklistValue, Log, Project, ProjectLink, ValueLink } from './types';
 
 export const settings = writable<UserSettings>({
   category1_label: 'Category 1',
@@ -17,6 +17,7 @@ export const picklists = writable<PicklistValue[]>([]);
 export const projects = writable<Project[]>([]);
 export const logs = writable<Log[]>([]);
 export const projectLinks = writable<ProjectLink[]>([]);
+export const valueLinks = writable<ValueLink[]>([]);
 
 // Set before navigating to the Project view to have it clear its filters and
 // focus the project filter on this project (used after cloning a template and
@@ -94,18 +95,20 @@ export function clearFilters() {
 export const filterDrawerOpen = writable(false);
 
 export async function loadAll() {
-  const [s, p, pr, l, pl] = await Promise.all([
+  const [s, p, pr, l, pl, vl] = await Promise.all([
     invoke<UserSettings>('get_settings'),
     invoke<PicklistValue[]>('get_all_picklists'),
     invoke<Project[]>('get_projects'),
     invoke<Log[]>('get_logs'),
     invoke<ProjectLink[]>('get_project_links'),
+    invoke<ValueLink[]>('get_value_links'),
   ]);
   settings.set(s);
   picklists.set(p);
   projects.set(pr);
   logs.set(l);
   projectLinks.set(pl);
+  valueLinks.set(vl);
 }
 
 export async function createProject(project: Omit<Project, 'id'>) {
@@ -191,6 +194,23 @@ export async function updateProjectLink(link: ProjectLink) {
 export async function deleteProjectLink(id: number) {
   await invoke('delete_project_link', { id });
   projectLinks.update(l => l.filter(x => x.id !== id));
+}
+
+// Category value links: one link shows on every project carrying the value.
+export async function createValueLink(link: Omit<ValueLink, 'id'>) {
+  const created = await invoke<ValueLink>('create_value_link', { link: { ...link, id: 0 } });
+  valueLinks.update(l => [...l, created]);
+  return created;
+}
+
+export async function updateValueLink(link: ValueLink) {
+  await invoke('update_value_link', { link });
+  valueLinks.update(l => l.map(x => x.id === link.id ? link : x));
+}
+
+export async function deleteValueLink(id: number) {
+  await invoke('delete_value_link', { id });
+  valueLinks.update(l => l.filter(x => x.id !== id));
 }
 
 export async function createLog(log: Omit<Log, 'id' | 'start_date' | 'closed_date'>) {

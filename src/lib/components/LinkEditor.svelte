@@ -1,14 +1,32 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import type { ProjectLink } from '../types';
-  import { createProjectLink, updateProjectLink, deleteProjectLink } from '../store';
+  import Badge from './Badge.svelte';
+  import type { ProjectLink, ValueLink } from '../types';
+  import {
+    projects, picklists, settings,
+    createProjectLink, updateProjectLink, deleteProjectLink,
+    createValueLink, updateValueLink, deleteValueLink,
+  } from '../store';
+  import { projectValues, projectsWithValue } from '../links';
 
-  export let link: ProjectLink | null = null;
-  export let projectId: number;
-  export let projectTitle: string = '';
+  // Edit: pass `link` and its `kind`. New: leave `link` null and pass either
+  // `projectId` (from a project card: the link goes on the project or on one
+  // of its category values) or `valueId` (a link for that category value).
+  export let link: ProjectLink | ValueLink | null = null;
+  export let kind: 'project' | 'value' = 'project';
+  // The project card the editor was opened from (shown as the subtitle).
+  export let projectId: number | null = null;
+  export let valueId: number | null = null;
 
   const dispatch = createEventDispatcher();
-  const isNew = !link || link.id === 0;
+  const isNew = !link;
+
+  type Target = { kind: 'project' | 'value'; id: number };
+  let target: Target = link
+    ? { kind, id: kind === 'project' ? (link as ProjectLink).project_id : (link as ValueLink).value_id }
+    : valueId != null
+      ? { kind: 'value', id: valueId }
+      : { kind: 'project', id: projectId ?? 0 };
 
   let draft = {
     label: link?.label ?? '',
@@ -18,6 +36,24 @@
   let confirmDelete = false;
   let error = '';
 
+  $: project = projectId != null ? $projects.find(p => p.id === projectId) ?? null : null;
+  // A new link from a project card can go on the project or on one of the
+  // category values assigned to it (the badges in its header).
+  $: choices = isNew && project && valueId == null ? projectValues(project, $picklists) : [];
+  $: targetValue = target.kind === 'value' ? $picklists.find(v => v.id === target.id) ?? null : null;
+  $: catLabels = {
+    category_1: $settings.category1_label, category_2: $settings.category2_label,
+    category_3: $settings.category3_label, category_4: $settings.category4_label,
+  } as Record<string, string>;
+  // Cards a value link shows on (templates aside).
+  $: sharedCount = targetValue
+    ? projectsWithValue($projects.filter(p => !p.is_template), targetValue.id).length
+    : 0;
+  $: sharedText = sharedCount === 0 ? 'none yet' : sharedCount === 1 ? '1 project today' : `${sharedCount} projects today`;
+  $: subtitle = project
+    ? project.title
+    : targetValue ? `${catLabels[targetValue.picklist_type] ?? ''} · ${targetValue.label}` : '';
+
   async function save() {
     const label = draft.label.trim();
     const url = draft.url.trim();
@@ -25,9 +61,12 @@
     error = '';
     try {
       if (isNew) {
-        await createProjectLink({ project_id: projectId, label, url });
+        if (target.kind === 'project') await createProjectLink({ project_id: target.id, label, url });
+        else await createValueLink({ value_id: target.id, label, url });
+      } else if (kind === 'project') {
+        await updateProjectLink({ ...(link as ProjectLink), label, url });
       } else {
-        await updateProjectLink({ id: link!.id, project_id: projectId, label, url });
+        await updateValueLink({ ...(link as ValueLink), label, url });
       }
       dispatch('close');
     } catch (e: any) { error = String(e); }
@@ -37,7 +76,8 @@
     if (!confirmDelete) { confirmDelete = true; return; }
     error = '';
     try {
-      await deleteProjectLink(link!.id);
+      if (kind === 'project') await deleteProjectLink(link!.id);
+      else await deleteValueLink(link!.id);
       dispatch('close');
     } catch (e: any) { error = String(e); confirmDelete = false; }
   }
@@ -51,8 +91,8 @@
   <div class="panel-header">
     <div>
       <h2>{isNew ? 'New Link' : 'Edit Link'}</h2>
-      {#if projectTitle}
-        <p class="subtitle">{projectTitle}</p>
+      {#if subtitle}
+        <p class="subtitle">{subtitle}</p>
       {/if}
     </div>
     <button class="icon-btn" on:click={close} aria-label="Close">✕</button>
@@ -63,14 +103,44 @@
       <p class="error">{error}</p>
     {/if}
 
+    {#if choices.length > 0 && project}
+      <div class="field">
+        <span class="field-label">Attach to</span>
+        <div class="targets">
+          <button type="button" class="project-pill" class:selected={target.kind === 'project'}
+            on:click={() => target = { kind: 'project', id: projectId ?? 0 }}>This project</button>
+          {#each choices as c (c.value.id)}
+            <Badge label={c.value.label} catType={c.catType} size="md"
+              selected={target.kind === 'value' && target.id === c.value.id}
+              on:click={() => target = { kind: 'value', id: c.value.id }} />
+          {/each}
+        </div>
+        {#if targetValue}
+          <p class="hint">Shown on every project with <strong>{targetValue.label}</strong> ({catLabels[targetValue.picklist_type]}) — {sharedText}.</p>
+        {:else}
+          <p class="hint">Shown only on this project.</p>
+        {/if}
+      </div>
+    {:else if targetValue}
+      <div class="field">
+        <span class="field-label">Category value</span>
+        <div class="targets">
+          <Badge label={targetValue.label} catType={targetValue.picklist_type} size="md" selected={true} clickable={false} />
+          <span class="cat-name">{catLabels[targetValue.picklist_type]}</span>
+        </div>
+        <p class="hint">Shown on every project with <strong>{targetValue.label}</strong> — {sharedText}.{!isNew && sharedCount > 1 ? ' Changes apply to all of them.' : ''}</p>
+      </div>
+    {/if}
+
     <div class="field">
-      <label>Label <span class="req">*</span></label>
-      <input bind:value={draft.label} placeholder="e.g. Project board" autofocus />
+      <label for="link-label">Label <span class="req">*</span></label>
+      <input id="link-label" bind:value={draft.label}
+        placeholder={target.kind === 'value' ? 'e.g. Team wiki' : 'e.g. Project board'} autofocus />
     </div>
 
     <div class="field">
-      <label>URL <span class="req">*</span></label>
-      <input bind:value={draft.url} placeholder="https://…"
+      <label for="link-url">URL <span class="req">*</span></label>
+      <input id="link-url" bind:value={draft.url} placeholder="https://…"
         on:keydown={e => e.key === 'Enter' && save()}
       />
     </div>
@@ -129,7 +199,7 @@
     display: flex; flex-direction: column; gap: 16px;
   }
   .field { display: flex; flex-direction: column; gap: 5px; }
-  label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  label, .field-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
   .req { color: var(--accent); }
   input {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
@@ -137,6 +207,24 @@
     outline: none; transition: border-color 0.15s; width: 100%; box-sizing: border-box;
   }
   input:focus { border-color: var(--accent); }
+
+  /* Attach to: "This project" + the project's category values, one selected */
+  .targets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .project-pill {
+    display: inline-flex; align-items: center;
+    font-size: 12px; font-weight: 500; font-family: inherit;
+    padding: 4px 12px; border-radius: 999px;
+    border: 1.5px solid var(--accent);
+    background: transparent; color: var(--accent);
+    cursor: pointer; white-space: nowrap;
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+  }
+  .project-pill:hover { opacity: 0.85; transform: translateY(-1px); }
+  .project-pill.selected { background: var(--accent); color: #fff; }
+  .cat-name { font-size: 12px; color: var(--text-muted); }
+  .hint { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+  .hint strong { color: var(--text); font-weight: 600; }
+
   .error { font-size: 13px; color: #ef4444; background: rgba(239,68,68,0.08); border-radius: 6px; padding: 8px 12px; margin: 0; }
   .panel-footer { display: flex; align-items: center; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--border); }
   .spacer { flex: 1; }

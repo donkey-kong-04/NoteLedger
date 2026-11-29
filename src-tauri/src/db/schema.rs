@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 12;
+pub const LATEST_VERSION: i64 = 13;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -286,6 +286,21 @@ pub fn migrate(conn: &Connection) -> Result<()> {
                 date('now', 'localtime')
             );
             PRAGMA user_version = 12;
+        ")?;
+    }
+
+    if version < 13 {
+        // Links attached to a category value, shown on every project that
+        // carries the value. No ON DELETE CASCADE: a value that still has
+        // links can't be deleted (picklist_repo::delete explains why first).
+        conn.execute_batch("
+            CREATE TABLE IF NOT EXISTS category_value_links (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                value_id INTEGER NOT NULL REFERENCES user_customizable_input(id),
+                label    TEXT NOT NULL,
+                url      TEXT NOT NULL
+            );
+            PRAGMA user_version = 13;
         ")?;
     }
 

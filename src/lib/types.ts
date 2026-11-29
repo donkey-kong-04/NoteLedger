@@ -38,6 +38,14 @@ export interface ProjectLink {
   url: string;
 }
 
+// A link attached to a category value: shown on every project carrying it.
+export interface ValueLink {
+  id: number;
+  value_id: number;
+  label: string;
+  url: string;
+}
+
 export interface Log {
   id: number;
   type_id: number;

@@ -1,10 +1,11 @@
 <script lang="ts">
   import Badge from './Badge.svelte';
+  import LinkChip from './LinkChip.svelte';
   import { createEventDispatcher } from 'svelte';
   import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText, compareLogs } from '../types';
-  import { selProject, searchTokens, searchActive } from '../store';
-  import type { Log, Project, PicklistValue, ProjectLink } from '../types';
-  import { openLink } from '../types';
+  import { selProject, searchTokens, searchActive, settings } from '../store';
+  import type { Log, Project, PicklistValue, ProjectLink, ValueLink } from '../types';
+  import { cardLinksOf } from '../links';
   import { sanitizeHtml } from '../sanitize';
   import { highlightSegments, highlightHtml } from '../search';
 
@@ -19,6 +20,7 @@
   export let collapseSignal: number = 0;
   export let collapseAll: boolean = false;
   export let allLinks: ProjectLink[] = [];
+  export let allValueLinks: ValueLink[] = [];
   // Templates page: shows a Clone button on top-level template cards.
   export let showCloneButton: boolean = false;
   // Funnel icon next to the title that sets the project filter, and log
@@ -84,10 +86,15 @@
     ].filter(x => x.val) as { val: PicklistValue; type: string }[];
   }
 
-  // Links are shown alphabetically by label (case-insensitive, natural number order).
-  $: ownLinks = allLinks
-    .filter(l => l.project_id === project.id)
-    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
+  // Links: the project's own and those of its own category values (a value's
+  // links show on every project carrying it), in one list sorted by label;
+  // category links stand out by their category color.
+  $: cardLinks = cardLinksOf(project, allLinks, allValueLinks, [...cat1Vals, ...cat2Vals, ...cat3Vals, ...cat4Vals]);
+  $: hasLinks = cardLinks.length > 0;
+  $: catLabels = {
+    category_1: $settings.category1_label, category_2: $settings.category2_label,
+    category_3: $settings.category3_label, category_4: $settings.category4_label,
+  } as Record<string, string>;
 
   $: tokens = filterable ? $searchTokens : [];
 
@@ -164,21 +171,20 @@
 
   <!-- Body: links first, then the logs table (hidden while folded). Sub-projects
        are outside, always visible. -->
-  {#if (ownLinks.length > 0 || (!collapsed && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
+  {#if (hasLinks || (!collapsed && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
     <div class="card-body">
-      {#if ownLinks.length > 0}
+      {#if hasLinks}
         <div class="links-panel">
-          {#each ownLinks as link (link.id)}
-            <div class="link-row">
-              <button class="link-card" on:click|stopPropagation={() => openLink(link.url).catch(e => console.error('openLink failed:', e, link.url))}>
-                <svg class="link-icon" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l2-2a3.536 3.536 0 0 0-5-5L7.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-                  <path d="M9.5 6.5a3.5 3.5 0 0 0-5 0l-2 2a3.536 3.536 0 0 0 5 5l1-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-                </svg>
-                <span class="link-card-label">{link.label}</span>
-              </button>
-              <button class="link-action" on:click|stopPropagation={() => dispatch('editLink', link)} title="Edit">✎</button>
-            </div>
+          {#each cardLinks as item (`${item.kind}-${item.link.id}`)}
+            {#if item.kind === 'value'}
+              {@const vl = item}
+              <LinkChip label={vl.link.label} url={vl.link.url} catType={vl.catType}
+                title={`${vl.value.label} · ${catLabels[vl.catType]} — on every project with ${vl.value.label}\n${vl.link.url}`}
+                on:edit={() => dispatch('editValueLink', { link: vl.link, project })} />
+            {:else}
+              {@const pl = item.link}
+              <LinkChip label={pl.label} url={pl.url} on:edit={() => dispatch('editLink', pl)} />
+            {/if}
           {/each}
         </div>
       {/if}
@@ -249,7 +255,7 @@
     </div>
   {/if}
 
-  {#if !collapsed && ownLogs.length === 0 && ownLinks.length === 0 && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
+  {#if !collapsed && ownLogs.length === 0 && !hasLinks && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
     {#if ownLogsTotal.length > 0}
       <p class="empty">No logs matching the filters.</p>
     {:else}
@@ -264,7 +270,7 @@
       <svelte:self
         project={sub}
         subProjects={allProjects.filter(p => p.parent_id != null && Number(p.parent_id) === Number(sub.id))}
-        {allLogs} {allLogsTotal} {allProjects} {allLinks}
+        {allLogs} {allLogsTotal} {allProjects} {allLinks} {allValueLinks}
         {visibleProjectIds} {ancestorOnlyProjectIds}
         {collapseSignal} {collapseAll}
         depth={depth + 1}
@@ -276,6 +282,7 @@
         on:newSubProject
         on:newLink
         on:editLink
+        on:editValueLink
       />
     {/each}
   </div>
@@ -544,46 +551,4 @@
     min-width: 0;
   }
   .links-panel + .log-table-wrap { padding-top: 0; }
-
-  .link-row {
-    display: flex; align-items: center; gap: 4px;
-    min-width: 0;
-  }
-
-  .link-card {
-    flex: 1; min-width: 0;
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 3px 7px 3px 5px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    cursor: pointer;
-    font-family: inherit;
-    transition: background 0.12s, border-color 0.12s;
-    max-width: 100%;
-  }
-  .link-card:hover {
-    background: var(--surface-2);
-    border-color: var(--accent);
-  }
-
-  .link-icon {
-    width: 13px; height: 13px;
-    flex-shrink: 0;
-    color: var(--accent);
-  }
-
-  .link-card-label {
-    font-size: 12px; font-weight: 500;
-    color: var(--accent);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    min-width: 0;
-  }
-
-  .link-action {
-    flex-shrink: 0;
-    background: none; border: none; cursor: pointer;
-    color: var(--text-muted); font-size: 13px; padding: 0 2px;
-  }
-  .link-action:hover { color: var(--text); }
 </style>

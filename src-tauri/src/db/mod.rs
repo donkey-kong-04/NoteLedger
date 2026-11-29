@@ -4,6 +4,7 @@ pub mod picklist_repo;
 pub mod log_repo;
 pub mod project_repo;
 pub mod project_link_repo;
+pub mod value_link_repo;
 
 use rusqlite::{Connection, Result};
 

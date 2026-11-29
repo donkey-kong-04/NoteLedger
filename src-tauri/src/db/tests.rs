@@ -1,6 +1,7 @@
 use super::*;
 use crate::models::log::Log;
 use crate::models::project::Project;
+use crate::models::value_link::ValueLink;
 use rusqlite::Connection;
 
 /// Fresh in-memory DB, fully migrated — mirrors what `open()` produces.
@@ -358,4 +359,78 @@ fn migration_v12_backfills_project_dates() {
     assert_eq!(date_of(with_logs), "2026-03-05");
     assert_eq!(date_of(started_id), "2026-02-02");
     assert_eq!(date_of(bare_id), today);
+}
+
+fn value_link(value_id: i64, label: &str) -> ValueLink {
+    ValueLink { id: 0, value_id, label: label.into(), url: "https://example.com".into() }
+}
+
+#[test]
+fn value_links_round_trip() {
+    let conn = mem();
+    let sap = picklist_repo::insert(&conn, "category_2", "SAP").unwrap();
+    let id = value_link_repo::insert(&conn, &value_link(sap, "Wiki")).unwrap();
+
+    let links = value_link_repo::list_all(&conn).unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!((links[0].id, links[0].value_id, links[0].label.as_str()), (id, sap, "Wiki"));
+
+    let mut edited = links[0].clone();
+    edited.label = "Wiki (prod)".into();
+    edited.url = "https://wiki.example.com".into();
+    value_link_repo::update(&conn, &edited).unwrap();
+    let reloaded = value_link_repo::list_all(&conn).unwrap();
+    assert_eq!(reloaded[0].label, "Wiki (prod)");
+    assert_eq!(reloaded[0].url, "https://wiki.example.com");
+
+    value_link_repo::delete(&conn, id).unwrap();
+    assert!(value_link_repo::list_all(&conn).unwrap().is_empty());
+}
+
+#[test]
+fn value_links_only_attach_to_category_values_and_need_label_and_url() {
+    let conn = mem();
+    let cat = picklist_repo::insert(&conn, "category_1", "Acme").unwrap();
+    assert!(value_link_repo::insert(&conn, &value_link(1, "On a log type")).is_err(), "log types can't carry links");
+    assert!(value_link_repo::insert(&conn, &value_link(9999, "Missing value")).is_err());
+    assert!(value_link_repo::insert(&conn, &value_link(cat, "  ")).is_err(), "label required");
+    let mut no_url = value_link(cat, "No URL");
+    no_url.url = " ".into();
+    assert!(value_link_repo::insert(&conn, &no_url).is_err(), "URL required");
+    assert!(value_link_repo::list_all(&conn).unwrap().is_empty());
+
+    let id = value_link_repo::insert(&conn, &value_link(cat, "Ok")).unwrap();
+    let mut blank = value_link(cat, "");
+    blank.id = id;
+    assert!(value_link_repo::update(&conn, &blank).is_err(), "an update can't blank the label");
+    assert_eq!(value_link_repo::list_all(&conn).unwrap()[0].label, "Ok");
+}
+
+#[test]
+fn category_value_with_links_cannot_be_deleted() {
+    let conn = mem();
+    let cat = picklist_repo::insert(&conn, "category_3", "Linked").unwrap();
+    let link_id = value_link_repo::insert(&conn, &value_link(cat, "Doc")).unwrap();
+
+    let err = picklist_repo::delete(&conn, cat).unwrap_err().to_string();
+    assert!(err.contains("1 link(s)"), "unexpected message: {err}");
+    // The foreign key backs the check up for any other delete path.
+    assert!(conn.execute("DELETE FROM user_customizable_input WHERE id = ?1", [cat]).is_err());
+    assert_eq!(value_link_repo::list_all(&conn).unwrap().len(), 1, "the link survives");
+
+    // Once its links are gone, the (unused) value can be deleted.
+    value_link_repo::delete(&conn, link_id).unwrap();
+    picklist_repo::delete(&conn, cat).unwrap();
+}
+
+#[test]
+fn migration_v13_adds_value_links_to_a_v12_db() {
+    let conn = mem();
+    conn.execute_batch("DROP TABLE category_value_links; PRAGMA user_version = 12;").unwrap();
+    schema::migrate(&conn).unwrap();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 13);
+    let cat = picklist_repo::insert(&conn, "category_4", "V").unwrap();
+    value_link_repo::insert(&conn, &value_link(cat, "L")).unwrap();
+    assert_eq!(value_link_repo::list_all(&conn).unwrap().len(), 1);
 }

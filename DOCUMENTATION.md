@@ -13,6 +13,8 @@ Logs can be grouped inside **Projects**. A project can be nested inside another 
 
 **Projects can also have category values assigned to them.** A log inherits its project's categories (recursively up the ancestor chain), so filtering by a category value will surface all logs belonging to a project that carries that value — even if the individual log doesn't have it explicitly set.
 
+**Category values can carry links** (e.g. a client's SharePoint, an application's wiki): a value's links show on the card of every project that has the value, highlighted in the category color — defined once, visible on every project concerned (see [`category_value_links`](#table-category_value_links)).
+
 # Development instruction
 The application is developed using:
 * **Rust** + **Tauri v2** for the backend and desktop shell
@@ -35,14 +37,14 @@ The application is developed using:
 
 ## Testing & CI
 - **Rust:** `cd src-tauri && cargo test --lib` — in-memory SQLite tests covering migrations and repository data-integrity rules (`src-tauri/src/db/tests.rs`).
-- **Frontend:** `npm test` (vitest) — pure filter/visibility logic extracted to `src/lib/filters.ts` (`src/lib/filters.test.ts`), log search in `src/lib/search.ts` (`search.test.ts`) and Calendar view date helpers in `src/lib/calendar.ts` (`calendar.test.ts`).
+- **Frontend:** `npm test` (vitest) — pure filter/visibility logic extracted to `src/lib/filters.ts` (`src/lib/filters.test.ts`), log search in `src/lib/search.ts` (`search.test.ts`), Calendar view date helpers in `src/lib/calendar.ts` (`calendar.test.ts`) and which links a project card shows, in what order, in `src/lib/links.ts` (`links.test.ts`).
 - **Type-check:** `npm run check` (svelte-check) must report 0 errors.
 - CI (`.github/workflows/build.yml`) runs all three in `frontend`/`rust` jobs that must pass before the `build` matrix job produces the installer artifact: **Windows only, NSIS `.exe` only** (since 1.0.5 — `--bundles nsis`; until 1.0.4 it also built the Windows `.msi`, a macOS `.dmg` and Linux deb/AppImage). The artifact is `NoteLedger-windows-latest`. `tauri.conf.json` keeps `"targets": "all"`, so a local `npm run tauri build` still produces the platform's usual bundles (e.g. the macOS `.dmg`). To build other platforms in CI again, add entries to the `build` matrix (see the comment there).
 
 # Data Model
 
 ### DB Migration versioning
-Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **12** (tracked by `schema::LATEST_VERSION`).
+Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **13** (tracked by `schema::LATEST_VERSION`).
 
 Before any pending migration runs, `db::open` copies the existing database file to `note_ledger.db.backup-v{N}-{timestamp}` (same folder as the DB) and **verifies** the copy (size match + backup opens as SQLite at the expected schema version). If the WAL flush, copy, or verification fails, **the app refuses to start and the migration does not run** — the database is left untouched, and a `STARTUP-ERROR.txt` explaining the reason is written next to the DB (a bundled app has no console). Skipped for a brand-new database or one already at the latest version.
 
@@ -69,6 +71,7 @@ Picklist values for each user-customizable input (four categories + log type).
 
 #### Notes
 - A picklist value (log type or category value) can only be deleted if **nothing references it** — no log uses it as a type or category, and no project uses it as a category (enforced server-side). The error reports how many items still use it.
+- A category value that still has **links** ([`category_value_links`](#table-category_value_links)) can't be deleted either, even when unused: its links must be deleted first (Settings → Category Links). Checked after the usage rule; the error reports how many links it has.
 - A **log type** in use can instead be **replaced by** another log type (`replace_log_type` command → `picklist_repo::replace_log_type`): in one transaction, every log of the old type — open, closed and template logs — is switched to the new type, then the old type is deleted. Replacing a type by itself, or by a value that is not a log type, is refused and changes nothing.
 - Values are always displayed in alphabetical order.
 
@@ -115,7 +118,23 @@ Labelled URLs attached to a project.
 | label | TEXT | No | — | Display label shown on the link card |
 | url | TEXT | No | — | Full URL (e.g. `https://…`) |
 
-Links are displayed in the project card body, above the logs table, **sorted alphabetically by label** (case-insensitive, natural number order — e.g. "Doc 2" before "Doc 10"). Clicking opens the URL in the system default browser.
+Links are displayed in the project card body, above the logs table, **sorted alphabetically by label** (case-insensitive, natural number order — e.g. "Doc 2" before "Doc 10") — in one list with the links of the project's category values (see below). Clicking opens the URL in the system default browser.
+
+### Table: `category_value_links`
+Labelled URLs attached to a **category value** (migration v13, since 1.0.11). A value's links show on the card of every project that carries the value itself (Project view and Templates page), highlighted in the category color — see the links in [Project Tree](#project-tree-main-area).
+
+| Field | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| id | INTEGER | No | autoincrement | Primary key |
+| value_id | INTEGER | No | — | FK → user_customizable_input.id — a **category** value only (`category_1`…`category_4`, never a log type; checked in `value_link_repo::insert`) |
+| label | TEXT | No | — | Display label shown on the link card (required, also server-side) |
+| url | TEXT | No | — | Full URL (e.g. `https://…`) (required, also server-side) |
+
+#### Notes
+- **No `ON DELETE CASCADE`**: a category value that still has links can't be deleted — `picklist_repo::delete` refuses with the number of links, and the foreign key also blocks any other delete path. Delete the links first (Settings → Category Links).
+- An update changes the label and URL only: a link stays on the value it was created on.
+- Managed from the project cards (**＋ Link** → *Attach to*, ✎ on a link) and from **Settings → Category Links**. Commands: `get_value_links`, `create_value_link`, `update_value_link`, `delete_value_link` (`src-tauri/src/db/value_link_repo.rs`).
+- Cloning a template doesn't copy them: they belong to the value, and the clone carries the same category values, so it shows the same links.
 
 ### Table: `logs`
 A single log entry.
@@ -155,7 +174,7 @@ To keep the record intact, the structural entities are protected from deletion s
 | Log | always | — |
 | Project | it has no sub-projects **and** no logs | it has sub-projects, or it still contains logs |
 | Log type | no log uses it | any log is of that type — use **Replace by…** instead (moves its logs to another type, then deletes it) |
-| Category value | no log **and** no project uses it | any log or project has it assigned |
+| Category value | no log **and** no project uses it, **and** it has no links | any log or project has it assigned, or it still has links (delete them first in Settings → Category Links) |
 
 All blocks are enforced in the repository layer and surfaced as inline error text in the relevant editor (Project Editor / Settings page).
 
@@ -233,8 +252,9 @@ Two ways to clear:
 A **full page** at `/settings`, reached via the **Settings** tab in the navigation bar (no longer a modal or gear button). Same design as before the conversion: a page header, a left-side section nav, and a content area on the right. Sections:
 1. **Appearance** — dark/light mode toggle; **Layout density** picklist (Compact / Normal / Comfortable) controlling spacing app-wide
 2. **Category Labels** — rename the 4 category labels
-3. **Log Types** — one row per type, all rows the same height and style: name, usage count (open, closed and template logs), and one action button. A type **in use** shows **Replace by…** (disabled with a tooltip if it is the only type), which turns the row into `Move N logs from {type} to [type ▾] [Replace & delete] [Cancel]`: confirming moves all of its logs to the chosen type and deletes it. An **unused** type shows **Delete** instead (same button style, red on hover). Click a name to rename it inline (Enter/blur saves, Esc cancels). **+ Add log type** opens a row of the same shape — name input + **Add** / **Cancel** (Enter adds, Esc or clicking away cancels). Rows being edited (add, rename, replace) get an accent border; hovering a row only outlines it. The first type (lowest id) is the default for new logs.
-4. **Projects** — add, rename, delete projects with parent picker
+3. **Category Links** (since 1.0.11) — every category value, grouped by category (header in the category color) and sorted A-Z, one row each: the value badge, its links (the same highlighted link cards as on the project cards — click opens the URL, ✎ opens the Link Editor to edit or delete), how many projects carry the value (`N projects`, templates not counted) and a **+ Link** button that opens the Link Editor for that value. A **Filter values or links…** box at the top narrows the list as you type (case-insensitive; matches value names and link labels; Escape clears it). Rows are denser than the other settings rows, since categories can hold many values. Values themselves are still created, renamed and deleted from the filter drawer and the Log/Project editors.
+4. **Log Types** — one row per type, all rows the same height and style: name, usage count (open, closed and template logs), and one action button. A type **in use** shows **Replace by…** (disabled with a tooltip if it is the only type), which turns the row into `Move N logs from {type} to [type ▾] [Replace & delete] [Cancel]`: confirming moves all of its logs to the chosen type and deletes it. An **unused** type shows **Delete** instead (same button style, red on hover). Click a name to rename it inline (Enter/blur saves, Esc cancels). **+ Add log type** opens a row of the same shape — name input + **Add** / **Cancel** (Enter adds, Esc or clicking away cancels). Rows being edited (add, rename, replace) get an accent border; hovering a row only outlines it. The first type (lowest id) is the default for new logs.
+5. **Projects** — add, rename, delete projects with parent picker
 
 Each section has a title and a short description above its controls. Settings rows use a consistent `label + description` on the left, control on the right pattern.
 
@@ -278,11 +298,11 @@ Projects are displayed as a vertical tree list (not a grid). Each level of nesti
 Each **project card** contains:
 - **Header row**: fold chevron (hides/shows the card's logs) | project title (clickable → opens Project Editor) | **filter icon** (small funnel — sets the project filter to this project, same as picking it in the project lookup; clicking it again on the filtered project clears the filter; shown in accent color while active; hidden on the Templates page via `filterable={false}`) | assigned category badges (inline, wrapping) | "Closed" pill (if closed) | open/total log count badge | **＋ Sub-project** button | **＋ Link** button | **+** button
 - **Body** (shown when the project has logs or links): no tabs — links and logs are shown together, **links always first**, then the logs table. Each section only appears when it has content (no empty-state placeholders). Sub-projects render below the card.
-  - **Links**: project links displayed as Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs table, **ordered alphabetically by label**. Clicking a card opens the URL in the system default browser. A ✎ button opens the Link Editor.
+  - **Links**: Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs table: the **project's own links** (accent-colored text) and, since 1.0.11, the **links of the project's own category values** ([`category_value_links`](#table-category_value_links)), **highlighted in their category color** — tinted background, solid colored left bar, plain text, so they never look like project links (category 1 shares the accent color); hovering one shows its value and category. Both kinds form **one list ordered alphabetically by link label only** (case-insensitive, natural number order — e.g. "ABC", "ARB folder", "Doc 2", "Doc 10"), whatever their category; on identical labels the project link comes first, then category 1 → 4, then value name. Only the values assigned to the project itself count (the badges in its header): values it inherits from a parent project, or that only its logs carry, add no links to its card. Clicking a card opens the URL in the system default browser. Each card's ✎ button opens the Link Editor to edit or delete it — for a category value link, the change applies on every project that has the value. Link cards are `LinkChip.svelte`; which links show and their order come from `src/lib/links.ts` (unit-tested).
   - **Logs table**: bordered table with columns **Title**, **Deadline**, **Description** — sorted: open logs with due date ASC, then open logs without due date, then closed logs with due date **DESC** (most recent deadline first), then closed logs without due date. Order comes from `compareLogs()` in `types.ts`. Closed log rows are greyed out (grey background, 60% opacity; a darker grey on hover; their deadline is plain muted text, no colored pill). Hovering an **open** row tints it with the accent color (`--row-hover`, never grey) so it can't be mistaken for a closed row. Descriptions are always fully visible (no hover needed). The **Title** cell shows the log title, then a muted meta line below it reading `{log type} · Open since {N} days` (open logs only — "Open since today" / "1 day" / "N days", computed from the log's creation/start date; closed logs show just the log type), then any category badges. **Clicking anywhere on a log row opens the Log Editor** — with one exception: clicking a link inside the description opens that link in the browser instead.
 - Sub-projects rendered nested below the body: each sub-project is connected to its parent by **tree connector lines** (a vertical trunk plus an elbow into each child's header, colored like the project headers), making the hierarchy path visually explicit.
 
-The **＋ Sub-project** button opens the Project Editor pre-filled with the current project as the parent. The **＋ Link** button opens the **Link Editor** (slide-in panel, 400px wide) to add a labelled URL to the project. The **+** button opens a **type picker** dropdown (purple background, white text). Selecting a log type opens the Log Editor pre-filled with that type and the project.
+The **＋ Sub-project** button opens the Project Editor pre-filled with the current project as the parent. The **＋ Link** button opens the **Link Editor** (slide-in panel, 400px wide) to add a labelled URL to the project — or, through its **Attach to** choice, to one of the project's category values (shown on every project with that value). The **+** button opens a **type picker** dropdown (purple background, white text). Selecting a log type opens the Log Editor pre-filled with that type and the project.
 
 The log count badge always shows `open / total` (e.g. `2 / 5`). It is always visible next to the `+` button.
 
@@ -307,11 +327,15 @@ When there are **no projects at all**, the page shows a page-level empty state: 
 
 ### Link Editor (slide-in panel, 400px wide)
 
-Fields:
-- Label (required) — display name for the link
-- URL (required) — the full URL (e.g. `https://…`)
+Handles both kinds of links: **project links** (one project) and **category value links** (a category value, shown on every project that has it).
 
-The project name is shown as a subtitle below the panel title. Supports create, edit, and delete. Links open in the system default browser via `opener:allow-default-urls`.
+Fields:
+- **Attach to** — only for a new link from a project card whose project has category values: **This project** (accent pill, selected by default) or one of the values assigned to the project itself, as badges in their category colors; one is selected at a time. A hint below says where the link will show: *"Shown only on this project."* or *"Shown on every project with {value} ({category}) — N projects today."* A project without category values gets no Attach to row (just Label and URL, as before).
+- **Category value** — when editing a category value link, or adding one from Settings → Category Links: the value's badge and its category name, with the same hint (*"… — none yet."* when no project has the value); when editing a link that several projects share, it adds *"Changes apply to all of them."* A link stays where it was created: to move one between a project and a value, delete it and create it again.
+- Label (required) — display name for the link
+- URL (required) — the full URL (e.g. `https://…`); **Enter** in this field saves
+
+The subtitle shows the project the editor was opened from (from the Settings page: `{category} · {value}`). Supports create, edit, and delete (**Delete** → **Confirm delete?**). Project counts in the hints count non-template projects carrying the value themselves. Links open in the system default browser via `opener:allow-default-urls`.
 
 ### Calendar View Page
 
@@ -340,6 +364,7 @@ At `/templates`, via the **Templates** tab. Behaves like the Project view — sa
 **Cloning**: top-level template cards have an accent **⧉ Clone** button. It opens a small dialog asking for the new project's title (pre-filled with the template's title). Confirming deep-copies the entire tree — logs, links, sub-projects, and their logs/links recursively (`clone_project` command → `project_repo::clone_tree`). The copy:
 - is a **regular project** (never a template) that appears in the Project view;
 - is **fully independent** — later edits to the template never affect projects cloned from it, and vice versa;
+- carries the same category values, so it shows the same **category value links** (those belong to the values and are not copied);
 - after cloning, the app navigates to the Project view (`/projects`) with all filters cleared and the project filter set to the new project (handed off via the `pendingProjectFocus` store).
 
 **Date re-anchoring on clone** (template dates are typically in the past):
