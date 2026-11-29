@@ -94,6 +94,12 @@ export function clearFilters() {
 // +layout.svelte can shift the page content aside instead of being overlaid.
 export const filterDrawerOpen = writable(false);
 
+// Screen-sharing mode, turned on by a left-click on the tray icon: log
+// contents are hidden in every view (projects and links stay). Never saved —
+// the app always starts with logs visible — and only turned off from the
+// "Logs hidden" badge in the nav bar.
+export const logsHidden = writable(false);
+
 export async function loadAll() {
   const [s, p, pr, l, pl, vl] = await Promise.all([
     invoke<UserSettings>('get_settings'),

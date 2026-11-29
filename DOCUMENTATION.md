@@ -425,3 +425,16 @@ Additional behaviors:
 ### Links
 
 Links in the rich text editor and log card descriptions open in the **system default browser** via `@tauri-apps/plugin-opener` (`openUrl`). Permission: `opener:allow-open-url` in `src-tauri/capabilities/default.json`.
+
+### Tray Icon & "Logs hidden" Mode (screen sharing)
+
+The app puts an icon in the system tray (Windows notification area / macOS menu bar), built in `setup_tray()` in `src-tauri/src/lib.rs` (Tauri `tray-icon` feature). It lets the user bring NoteLedger up during a screen share to pick a link without showing their logs.
+
+- **Left-click on the tray icon**: turns on **Logs hidden** mode and switches to the **Project view** (where the links are), whatever page was open, then brings the window to the front (restored if minimized). Order matters so the logs are never on screen on the way: Rust emits `show-logs-hidden` to the page; the listener in `+layout.svelte` sets the `logsHidden` store, navigates to `/projects`, waits for Svelte to apply it (`tick()`), then calls the `show_main_window` command, which waits ~80 ms for a paint and only then unminimizes, shows and focuses the window. If the page doesn't answer, the window stays where it was.
+- **Right-click on the tray icon**: a menu with **Quit Note Ledger** only — the way to quit the app.
+- **The window's close button minimizes** the window to the taskbar instead of quitting (`on_window_event` → `CloseRequested` → `prevent_close()` + `minimize()` in `lib.rs`), so the app and its tray icon keep running. Click the app in the taskbar to bring it back as usual.
+- **Opening the app normally** (taskbar, Alt+Tab, Dock) doesn't change the mode.
+- **What's hidden** while the mode is on: every log table on project cards (Project view and Templates, as if all cards were folded; the fold chevron is disabled), the log rows on Calendar cards (project names stay), the "+" add-log buttons and the empty-state messages about logs. An open Log Editor is hidden too, but stays mounted, so an unsaved edit reappears intact when the mode is turned off. Projects, their category badges, links and log counts stay visible.
+- **The "Hide logs" toggle**: in the Project view menu bar, right after the log search (the place for immediate filters), an eye button switches the mode on and off by hand. While the mode is on it reads **"Logs hidden"** in amber. It's the only way to turn the mode off; "Clear all" doesn't reset it, and other views show no indicator.
+- The mode is never saved: the app always starts with logs visible.
+- Window previews (taskbar hover, Alt+Tab) show whatever the window last displayed, so open the app from the tray icon, not the taskbar, while sharing.

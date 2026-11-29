@@ -1,12 +1,27 @@
 <script lang="ts">
-  import { settings, loadAll, filterDrawerOpen } from '$lib/store';
-  import { onMount } from 'svelte';
+  import { settings, loadAll, filterDrawerOpen, logsHidden } from '$lib/store';
+  import { onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { listen } from '@tauri-apps/api/event';
+  import { invoke } from '@tauri-apps/api/core';
   import NavTabs from '$lib/components/NavTabs.svelte';
   // Baked in at build time by Vite; package.json is the version source of
   // truth, kept in sync with tauri.conf.json/Cargo.toml by the release bump.
   import { version } from '../../package.json';
 
-  onMount(() => loadAll());
+  onMount(() => {
+    loadAll();
+    // Tray icon left-click: hide the logs and switch to the Project view (where
+    // the links are) first, and only then ask Rust to bring the window
+    // forward, so the logs are never on screen on the way.
+    const unlisten = listen('show-logs-hidden', async () => {
+      logsHidden.set(true);
+      await goto('/projects');
+      await tick();
+      await invoke('show_main_window');
+    });
+    return () => { unlisten.then(f => f()); };
+  });
 
   $: isDark = $settings.dark_mode;
 </script>

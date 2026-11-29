@@ -2,7 +2,7 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import LogEditor from '$lib/components/LogEditor.svelte';
-  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate } from '$lib/store';
+  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate, logsHidden } from '$lib/store';
   import type { Log, Project, PicklistValue } from '$lib/types';
   import { deadlineLevel } from '$lib/types';
   import { computeVisibility, displayedProjectIds } from '$lib/filters';
@@ -497,13 +497,16 @@
                           title="Open {card.path} in the Project view&#10;Drag to move the project · right-click to move it by weeks"
                           on:click={() => openProjectView(card.project.id)}
                         >{card.path}</button>
+                        {#if !$logsHidden}
                         <button
                           class="card-add" title="New log in {card.path}" aria-label="New log in {card.path}"
                           on:pointerdown={e => e.stopPropagation()}
                           on:click={() => openNewLog(card.project.id)}
                         >+</button>
+                        {/if}
                       </div>
-                      {#each card.logs as log (log.id)}
+                      <!-- Screen-sharing mode (tray icon): project names only. -->
+                      {#each $logsHidden ? [] : card.logs as log (log.id)}
                         <button
                           class="card-log {dueClass(log)}"
                           title={logTooltip(log)}

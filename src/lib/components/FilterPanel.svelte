@@ -2,7 +2,7 @@
   import { get } from 'svelte/store';
   import { onDestroy } from 'svelte';
   import CategoryFilter from './CategoryFilter.svelte';
-  import { picklists, projects, settings, saveSettings, selCat1, selCat2, selCat3, selCat4, selProject, selLogType, filterDrawerOpen, searchQuery, clearFilters } from '../store';
+  import { picklists, projects, settings, saveSettings, selCat1, selCat2, selCat3, selCat4, selProject, selLogType, filterDrawerOpen, searchQuery, clearFilters, logsHidden } from '../store';
   import { sortedProjectOptions, CAT_COLORS } from '../types';
   import type { PicklistValue } from '../types';
 
@@ -192,6 +192,22 @@
     {/if}
   </div>
 
+  <!-- Screen-sharing switch (also turned on by a tray icon click). Not a
+       filter that "Clear all" resets: logs only come back from here. -->
+  <button
+    class="hide-logs-toggle" class:on={$logsHidden}
+    on:click={() => logsHidden.update(v => !v)}
+    aria-pressed={$logsHidden}
+    title={$logsHidden ? 'Logs are hidden (screen sharing) — click to show them' : 'Hide all logs, e.g. while sharing your screen'}
+  >
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/>
+      <circle cx="8" cy="8" r="2"/>
+      {#if $logsHidden}<line x1="2.5" y1="13.5" x2="13.5" y2="2.5"/>{/if}
+    </svg>
+    {$logsHidden ? 'Logs hidden' : 'Hide logs'}
+  </button>
+
   {#if anyFilterActive}
     <button class="btn-clear" on:click={clearAll} title="Clear all filters">✕ Clear all</button>
   {/if}
@@ -342,6 +358,21 @@
     padding: 0 3px;
   }
   .log-search-clear:hover { color: var(--text); }
+
+  .hide-logs-toggle {
+    display: flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 10px; flex-shrink: 0;
+    background: var(--surface-2); color: var(--text-muted);
+    border: 1px solid var(--border); border-radius: 8px;
+    font-size: 12px; font-weight: 600; font-family: inherit;
+    cursor: pointer; white-space: nowrap;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .hide-logs-toggle:hover { color: var(--text); }
+  .hide-logs-toggle.on {
+    background: #fef3c7; color: #92400e; border-color: #f59e0b;
+  }
+  .hide-logs-toggle.on:hover { background: #fde68a; }
 
   .btn-clear {
     background: none; color: #ef4444;

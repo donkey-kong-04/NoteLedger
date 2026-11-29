@@ -3,7 +3,9 @@ mod models;
 
 use std::sync::Mutex;
 use rusqlite::Connection;
-use tauri::State;
+use tauri::{Emitter, State, WebviewWindow};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use chrono::Local;
 
 use models::settings::UserSettings;
@@ -194,6 +196,48 @@ fn delete_log(state: State<AppState>, id: i64) -> Result<(), String> {
     db::log_repo::delete(&conn, id).map_err(|e| e.to_string())
 }
 
+// ── Tray icon: "show with logs hidden" ──────────────────────────────────────
+// A left-click on the tray icon asks the page to hide the logs (event below);
+// once it has, the page calls `show_main_window` to bring the window forward.
+// If the page never answers, the window simply stays where it was — the logs
+// are never revealed by this path.
+
+const SHOW_LOGS_HIDDEN_EVENT: &str = "show-logs-hidden";
+
+#[tauri::command]
+async fn show_main_window(window: WebviewWindow) -> Result<(), String> {
+    // Give the webview a moment to paint the logs-hidden layout before the
+    // window comes forward.
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    window.unminimize().map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let quit = MenuItem::with_id(app, "quit", "Quit Note Ledger", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Note Ledger — click to show with logs hidden")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            if event.id.as_ref() == "quit" {
+                app.exit(0);
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                let _ = tray.app_handle().emit_to("main", SHOW_LOGS_HIDDEN_EVENT, ());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 // ── App setup ─────────────────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -218,6 +262,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState(Mutex::new(conn)))
+        .setup(|app| {
+            setup_tray(app)?;
+            Ok(())
+        })
+        // The app is meant to stay running (the tray icon lives with it): the
+        // window's close button minimizes instead of quitting. Quit from the
+        // tray icon's right-click menu.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.minimize();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings,
             get_all_picklists, create_picklist_value, update_picklist_value, set_log_type_on_calendar, delete_picklist_value, replace_log_type,
@@ -225,6 +282,7 @@ pub fn run() {
             get_project_links, create_project_link, update_project_link, delete_project_link,
             get_value_links, create_value_link, update_value_link, delete_value_link,
             get_logs, create_log, update_log, delete_log,
+            show_main_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -4,7 +4,7 @@
   import RichTextEditor from './RichTextEditor.svelte';
   import type { Log, PicklistValue, Project } from '../types';
   import { CAT_COLORS, sortedProjectOptions } from '../types';
-  import { createLog, updateLog, deleteLog, createPicklistValue, picklists } from '../store';
+  import { createLog, updateLog, deleteLog, createPicklistValue, picklists, logsHidden } from '../store';
   import { addWeeks, nextWeekday } from '../calendar';
 
   export let log: Log | null = null;
@@ -159,6 +159,9 @@ if (isNew) {
   }
 </script>
 
+<!-- Hidden (not closed) while logs are hidden for screen sharing, so an edit
+     in progress isn't lost; it reappears when the logs are shown again. -->
+<div style:display={$logsHidden ? 'none' : 'contents'}>
 <div class="backdrop" on:click={close} on:keydown={e => e.key === 'Escape' && close()} role="presentation"></div>
 
 <div class="panel" role="dialog" aria-modal="true">
@@ -295,6 +298,7 @@ if (isNew) {
       {isNew ? 'Create' : 'Save'}
     </button>
   </div>
+</div>
 </div>
 
 <style>

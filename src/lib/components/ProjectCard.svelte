@@ -3,7 +3,7 @@
   import LinkChip from './LinkChip.svelte';
   import { createEventDispatcher } from 'svelte';
   import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText, compareLogs } from '../types';
-  import { selProject, searchTokens, searchActive, settings } from '../store';
+  import { selProject, searchTokens, searchActive, settings, logsHidden } from '../store';
   import type { Log, Project, PicklistValue, ProjectLink, ValueLink } from '../types';
   import { cardLinksOf } from '../links';
   import { sanitizeHtml } from '../sanitize';
@@ -55,6 +55,10 @@
   function handlePickerKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') showTypePicker = false;
   }
+
+  // Screen-sharing mode: no log of any project is shown (as if every card were
+  // folded); links and sub-projects stay.
+  $: showLogs = !collapsed && !$logsHidden;
 
   $: ownLogs = allLogs
     .filter(l => Number(l.project_id) === Number(project.id))
@@ -118,10 +122,11 @@
 <div class="node">
 <div class="project-block" class:closed={project.is_closed}>
   <div class="project-header" style="padding-left: 10px">
-    <button class="chevron" class:collapsed on:click={() => collapsed = !collapsed}
-      title={collapsed ? 'Show logs' : 'Hide logs'} aria-label={collapsed ? 'Show logs' : 'Hide logs'}>
+    <button class="chevron" class:collapsed={!showLogs} on:click={() => collapsed = !collapsed}
+      disabled={$logsHidden}
+      title={$logsHidden ? 'Logs are hidden' : collapsed ? 'Show logs' : 'Hide logs'} aria-label={collapsed ? 'Show logs' : 'Hide logs'}>
       <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-        <path d={collapsed ? 'M3 2.5l4 2.5-4 2.5' : 'M2.5 3l2.5 4 2.5-4'}
+        <path d={!showLogs ? 'M3 2.5l4 2.5-4 2.5' : 'M2.5 3l2.5 4 2.5-4'}
           stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </button>
@@ -157,6 +162,7 @@
     {/if}
     <button class="sub-btn" on:click={() => dispatch('newSubProject', project)} title="New sub-project">＋ Sub-project</button>
     <button class="sub-btn" on:click={() => dispatch('newLink', project)} title="Add link">＋ Link</button>
+    {#if !$logsHidden}
     <div class="add-wrap">
       <button class="add-btn" on:click={() => showTypePicker = !showTypePicker} title="Add log">+</button>
       {#if showTypePicker}
@@ -168,11 +174,12 @@
         <div class="type-picker-backdrop" on:click={() => showTypePicker = false} role="presentation"></div>
       {/if}
     </div>
+    {/if}
   </div>
 
   <!-- Body: links first, then the logs table (hidden while folded). Sub-projects
        are outside, always visible. -->
-  {#if (hasLinks || (!collapsed && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
+  {#if (hasLinks || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
     <div class="card-body">
       {#if hasLinks}
         <div class="links-panel">
@@ -190,7 +197,7 @@
         </div>
       {/if}
 
-      {#if !collapsed && ownLogs.length > 0}
+      {#if showLogs && ownLogs.length > 0}
         <div class="log-table-wrap">
           <table class="log-table">
             <thead>
@@ -256,7 +263,7 @@
     </div>
   {/if}
 
-  {#if !collapsed && ownLogs.length === 0 && !hasLinks && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
+  {#if showLogs && ownLogs.length === 0 && !hasLinks && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
     {#if ownLogsTotal.length > 0}
       <p class="empty">No logs matching the filters.</p>
     {:else}
