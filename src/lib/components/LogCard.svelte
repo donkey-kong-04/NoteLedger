@@ -121,6 +121,7 @@
   .desc :global(*) { margin: 0; }
   .desc :global(ul), .desc :global(ol) { padding-left: 18px; margin: 2px 0; }
   .desc :global(li) { margin: 1px 0; }
+  .desc :global(img) { max-width: 100%; height: auto; }
   .desc :global(table) { border-collapse: collapse; margin: 3px 0; }
   .desc :global(th), .desc :global(td) {
     border: 1px solid var(--border);

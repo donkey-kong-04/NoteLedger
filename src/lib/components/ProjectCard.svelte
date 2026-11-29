@@ -509,6 +509,7 @@
   /* Links follow the theme; !important beats the inline dark blue that links
      pasted from Outlook/Teams often carry, unreadable in dark mode. */
   .log-desc :global(a) { color: var(--link) !important; }
+  .log-desc :global(img) { max-width: 100%; height: auto; }
 
   .closed-points-sep {
     border-top: 1px solid var(--border);

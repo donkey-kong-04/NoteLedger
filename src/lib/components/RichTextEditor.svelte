@@ -258,9 +258,42 @@
     }
   }
 
+  function readAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function insertImages(files: File[]) {
+    // Read before inserting: the caret is still where the paste happened.
+    const urls = await Promise.all(files.map(readAsDataUrl));
+    const html = urls.map(url => {
+      const img = document.createElement('img');
+      img.src = url;
+      return img.outerHTML;
+    }).join('');
+    editor.focus();
+    document.execCommand('insertHTML', false, sanitizeHtml(html));
+    syncValue();
+  }
+
   function onPaste(e: ClipboardEvent) {
     const text = e.clipboardData?.getData('text/plain') ?? '';
     const html = e.clipboardData?.getData('text/html') ?? '';
+    const images = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith('image/'));
+    // A screenshot or a copied picture: embed the image itself as a data URL.
+    // Left to the webview it becomes a blob:/webkit-fake-url: <img> that shows
+    // until the log is reopened. Rich text with images (Word, Outlook) also
+    // carries a picture of the whole selection, so text wins when there is any.
+    const htmlText = html ? new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() : '';
+    if (images.length && !htmlText) {
+      e.preventDefault();
+      insertImages(images);
+      return;
+    }
     if (html) {
       e.preventDefault();
       document.execCommand('insertHTML', false, sanitizeHtml(html));
@@ -584,6 +617,7 @@
   }
   /* Same theme-aware link color as the log views (see ProjectCard). */
   .editor :global(a) { color: var(--link) !important; }
+  .editor :global(img) { max-width: 100%; height: auto; }
   .editor:empty::before {
     content: attr(placeholder);
     color: var(--text-muted);
