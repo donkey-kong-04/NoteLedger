@@ -22,12 +22,21 @@ const ALLOWED_ATTR = ['href', 'style', 'color', 'colspan', 'rowspan', 'src', 'al
 // <img> is dropped instead of being saved broken.
 const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+;base64,/i;
 
-DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  if (node.nodeName === 'IMG' && !DATA_IMAGE.test(node.getAttribute('src') ?? '')) {
-    node.remove();
-  }
-});
+// Registered on first use, not at import: outside a browser (the Node unit
+// tests import modules that import this one) DOMPurify has no DOM and no
+// addHook, and an import-time call would crash the whole test file.
+let hookAdded = false;
+function addImageHook() {
+  if (hookAdded) return;
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.nodeName === 'IMG' && !DATA_IMAGE.test(node.getAttribute('src') ?? '')) {
+      node.remove();
+    }
+  });
+  hookAdded = true;
+}
 
 export function sanitizeHtml(html: string): string {
+  addImageHook();
   return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR });
 }
