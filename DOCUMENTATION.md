@@ -317,11 +317,12 @@ When a project has no logs to display:
 
 When there are **no projects at all**, the page shows a page-level empty state: *"No projects yet. Click + New Project to get started."* (a project must exist before any log can be created).
 
-**Deadline color rules** (the Deadline cell of the project card log tables, and the log titles on the Calendar view; closed logs are never color-coded). Computed by `deadlineLevel()` in `types.ts` (unit-tested), on the **local** date — since 1.0.3; it used to parse the date as UTC, which made a log due this Sunday show yellow in Europe:
+**Deadline color rules** (the Deadline cell of the project card log tables, and the log titles on the Calendar view; closed logs are never color-coded). Computed by `deadlineLevel()` in `types.ts` (unit-tested), on the **local** date — since 1.0.3; it used to parse the date as UTC, which made a log due this Sunday show yellow in Europe. The Calendar view's header legend reads *Logs due: today or earlier · this week · next week · later · no date*:
 
 | Color | Condition |
 |---|---|
-| 🔴 Red | Due date is this calendar week (up to and including this Sunday) or earlier |
+| 🔴 Red | Due date is today or earlier (overdue) |
+| 🟠 Orange | Due date is later this calendar week (tomorrow up to and including this Sunday) — since 1.0.16; before, these were red too |
 | 🟡 Yellow | Due date falls in next calendar week (Mon–Sun) |
 | 🟢 Green | Due date is beyond next week |
 | — | No due date, or log is closed |

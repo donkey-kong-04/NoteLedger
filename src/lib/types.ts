@@ -167,9 +167,9 @@ export function compareLogs(a: Log, b: Log): number {
     : a.due_date.localeCompare(b.due_date);
 }
 
-// Deadline urgency: red = due this calendar week (up to Sunday) or earlier,
-// yellow = next week, green = later.
-export type DeadlineLevel = 'red' | 'yellow' | 'green';
+// Deadline urgency: red = due today or earlier, orange = later this calendar
+// week (up to Sunday), yellow = next week, green = later.
+export type DeadlineLevel = 'red' | 'orange' | 'yellow' | 'green';
 
 export function deadlineLevel(due: string): DeadlineLevel {
   const today = new Date();
@@ -183,12 +183,13 @@ export function deadlineLevel(due: string): DeadlineLevel {
   // End of next calendar week (the Sunday after)
   const endOfNextWeek = new Date(endOfThisWeek);
   endOfNextWeek.setDate(endOfThisWeek.getDate() + 7);
-  if (dueDate <= endOfThisWeek) return 'red';
+  if (dueDate <= today) return 'red';
+  if (dueDate <= endOfThisWeek) return 'orange';
   if (dueDate <= endOfNextWeek) return 'yellow';
   return 'green';
 }
 
-const DEADLINE_HEX: Record<DeadlineLevel, string> = { red: '#ef4444', yellow: '#f59e0b', green: '#22c55e' };
+const DEADLINE_HEX: Record<DeadlineLevel, string> = { red: '#ef4444', orange: '#f97316', yellow: '#f59e0b', green: '#22c55e' };
 
 export function deadlineColor(due: string): string {
   return DEADLINE_HEX[deadlineLevel(due)];

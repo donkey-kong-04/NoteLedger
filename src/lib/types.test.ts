@@ -64,14 +64,22 @@ describe('compareLogs', () => {
 describe('deadlineLevel', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  it('is red up to this Sunday, yellow next week, green later', () => {
+  it('is red up to today, orange up to this Sunday, yellow next week, green later', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 9, 27, 15, 0)); // Tue, Oct 27 2026
     expect(deadlineLevel('2026-10-01')).toBe('red');    // overdue
     expect(deadlineLevel('2026-10-27')).toBe('red');    // today
-    expect(deadlineLevel('2026-11-01')).toBe('red');    // this Sunday
+    expect(deadlineLevel('2026-10-28')).toBe('orange'); // tomorrow
+    expect(deadlineLevel('2026-11-01')).toBe('orange'); // this Sunday
     expect(deadlineLevel('2026-11-02')).toBe('yellow'); // next Monday
     expect(deadlineLevel('2026-11-08')).toBe('yellow'); // next Sunday
     expect(deadlineLevel('2026-11-09')).toBe('green');
+  });
+
+  it('is red (not orange) for a log due today when today is Sunday', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 1, 9, 0)); // Sun, Nov 1 2026
+    expect(deadlineLevel('2026-11-01')).toBe('red');
+    expect(deadlineLevel('2026-11-02')).toBe('yellow');
   });
 });

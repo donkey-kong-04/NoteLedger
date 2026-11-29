@@ -44,7 +44,8 @@
   }
 
   // Log titles are colored by due date, like the Project view's deadline
-  // pills: red = this week or earlier, yellow = next week, green = later.
+  // pills: red = today or earlier, orange = later this week, yellow = next
+  // week, green = later.
   function dueClass(log: Log): string {
     return log.due_date ? `due-${deadlineLevel(log.due_date)}` : 'due-none';
   }
@@ -434,7 +435,8 @@
       {/if}
       <span class="legend" title="Log titles are colored by their due date">
         <span class="legend-label">Logs due:</span>
-        <span class="due-red">this week</span>
+        <span class="due-red">today or earlier</span>
+        <span class="due-orange">this week</span>
         <span class="due-yellow">next week</span>
         <span class="due-green">later</span>
         <span class="due-none">no date</span>
@@ -603,9 +605,10 @@
     --weekend-bg:   #dde1e7;
     --weekend-text: #9ca3af;
     --current-week-bg: rgba(99,102,241,0.08);
-    /* Log due-date text colors: the Project view's deadline red/yellow/green,
+    /* Log due-date text colors: the Project view's deadline red/orange/yellow/green,
        darkened (light) or lightened (dark) so titles stay readable. */
     --due-red:    #dc2626;
+    --due-orange: #c2410c;
     --due-yellow: #b45309;
     --due-green:  #15803d;
     display: flex; flex-direction: column;
@@ -618,6 +621,7 @@
     --weekend-text: #6b7280;
     --current-week-bg: rgba(99,102,241,0.15);
     --due-red:    #f87171;
+    --due-orange: #fb923c;
     --due-yellow: #fbbf24;
     --due-green:  #4ade80;
   }
@@ -898,6 +902,7 @@
 
   /* Due-date colors (log titles and the header legend). */
   .due-red    { color: var(--due-red); }
+  .due-orange { color: var(--due-orange); }
   .due-yellow { color: var(--due-yellow); }
   .due-green  { color: var(--due-green); }
   .due-none   { color: var(--text-muted); }
