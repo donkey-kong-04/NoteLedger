@@ -68,3 +68,34 @@ pub fn delete(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM user_customizable_input WHERE id = ?1", params![id])?;
     Ok(())
 }
+
+/// Moves every log (open, closed and template) of log type `from_id` to `to_id`,
+/// then deletes `from_id`. Runs in one transaction, so it either fully happens
+/// or nothing changes. Returns how many logs were moved.
+pub fn replace_log_type(conn: &Connection, from_id: i64, to_id: i64) -> Result<usize> {
+    if from_id == to_id {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "A log type cannot be replaced by itself.".into()
+        ));
+    }
+    let count_log_type = |id: i64| -> Result<i64> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM user_customizable_input WHERE id = ?1 AND type = 'log_type'",
+            params![id],
+            |row| row.get(0),
+        )
+    };
+    if count_log_type(from_id)? == 0 || count_log_type(to_id)? == 0 {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "Both values must be existing log types.".into()
+        ));
+    }
+    let tx = conn.unchecked_transaction()?;
+    let moved = tx.execute(
+        "UPDATE logs SET type_id = ?1 WHERE type_id = ?2",
+        params![to_id, from_id],
+    )?;
+    tx.execute("DELETE FROM user_customizable_input WHERE id = ?1", params![from_id])?;
+    tx.commit()?;
+    Ok(moved)
+}

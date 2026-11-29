@@ -169,6 +169,14 @@ export async function deletePicklistValue(id: number) {
   picklists.update(p => p.filter(v => v.id !== id));
 }
 
+/** Moves every log of type `fromId` (open, closed, templates) to `toId`, then deletes `fromId`. */
+export async function replaceLogType(fromId: number, toId: number): Promise<number> {
+  const moved = await invoke<number>('replace_log_type', { fromId, toId });
+  picklists.update(p => p.filter(v => v.id !== fromId));
+  logs.set(await invoke<Log[]>('get_logs'));
+  return moved;
+}
+
 export async function createProjectLink(link: Omit<ProjectLink, 'id'>) {
   const created = await invoke<ProjectLink>('create_project_link', { link: { ...link, id: 0 } });
   projectLinks.update(l => [...l, created]);

@@ -145,6 +145,42 @@ fn log_type_assigned_to_a_log_cannot_be_deleted() {
 }
 
 #[test]
+fn replace_log_type_moves_open_and_closed_logs_then_deletes_old_type() {
+    let conn = mem();
+    let pid = project_repo::insert(&conn, &project("P")).unwrap();
+    let old = picklist_repo::insert(&conn, "log_type", "Old").unwrap();
+    let new = picklist_repo::insert(&conn, "log_type", "New").unwrap();
+
+    let mut open = log(pid);
+    open.type_id = old;
+    log_repo::insert(&conn, &open).unwrap();
+    let mut closed = log(pid);
+    closed.type_id = old;
+    closed.is_closed = true;
+    closed.closed_date = Some("2026-01-02".into());
+    log_repo::insert(&conn, &closed).unwrap();
+    let untouched = log_repo::insert(&conn, &log(pid)).unwrap(); // type 1 (Task)
+
+    assert_eq!(picklist_repo::replace_log_type(&conn, old, new).unwrap(), 2);
+
+    let logs = log_repo::list(&conn).unwrap();
+    assert_eq!(logs.iter().filter(|l| l.type_id == new).count(), 2);
+    assert_eq!(logs.iter().find(|l| l.id == untouched).unwrap().type_id, 1);
+    assert!(picklist_repo::list(&conn, "log_type").unwrap().iter().all(|v| v.id != old));
+}
+
+#[test]
+fn replace_log_type_rejects_self_and_non_log_type_targets() {
+    let conn = mem();
+    let cat = picklist_repo::insert(&conn, "category_1", "Cat").unwrap();
+    assert!(picklist_repo::replace_log_type(&conn, 1, 1).is_err());
+    assert!(picklist_repo::replace_log_type(&conn, 1, cat).is_err());
+    assert!(picklist_repo::replace_log_type(&conn, 1, 9999).is_err());
+    // nothing was deleted
+    assert!(picklist_repo::list(&conn, "log_type").unwrap().iter().any(|v| v.id == 1));
+}
+
+#[test]
 fn unused_picklist_value_can_be_deleted() {
     let conn = mem();
     let cat = picklist_repo::insert(&conn, "category_2", "Unused").unwrap();

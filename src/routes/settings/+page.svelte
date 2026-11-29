@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, picklists, projects, saveSettings, createPicklistValue, updatePicklistValue, deletePicklistValue, createProject, updateProject, deleteProject } from '$lib/store';
+  import { settings, picklists, projects, logs, saveSettings, createPicklistValue, updatePicklistValue, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
   import { CAT_COLORS } from '$lib/types';
   import type { PicklistValue, Project, Density } from '$lib/types';
   import { dateKey } from '$lib/calendar';
@@ -27,6 +27,34 @@
   let activeSection: typeof SECTIONS[number]['id'] = 'appearance';
 
   $: logTypes = $picklists.filter(v => v.picklist_type === 'log_type');
+  // How many logs (open, closed and template) use each log type
+  $: typeUsage = $logs.reduce((m, l) => m.set(l.type_id, (m.get(l.type_id) ?? 0) + 1), new Map<number, number>());
+
+  // Replace-by state: the type being replaced and the chosen target
+  let replacingId: number | null = null;
+  let replaceTargetId: number | null = null;
+
+  function startReplace(id: number) {
+    replacingId = id;
+    replaceTargetId = logTypes.find(v => v.id !== id)?.id ?? null;
+    editingId = null;
+    deleteError = '';
+  }
+
+  async function confirmReplace() {
+    if (replacingId === null || replaceTargetId === null) return;
+    try {
+      await replaceLogType(replacingId, replaceTargetId);
+      replacingId = null;
+      deleteError = '';
+    } catch (e: any) {
+      deleteError = String(e);
+    }
+  }
+
+  function logCountLabel(n: number) {
+    return n === 1 ? '1 log' : `${n} logs`;
+  }
 
   // Log type editing state
   let newLogTypeInput = '';
@@ -52,6 +80,17 @@
     showNewLogType = false;
     if (!trimmed) return;
     await createPicklistValue('log_type', trimmed);
+  }
+
+  function cancelAddLogType() {
+    showNewLogType = false;
+    newLogTypeInput = '';
+  }
+
+  // Row buttons next to an input: keep the input focused, so its blur handler
+  // doesn't cancel the edit before the button's click lands.
+  function keepFocus(e: MouseEvent) {
+    e.preventDefault();
   }
 
   function startEdit(val: PicklistValue) {
@@ -211,14 +250,15 @@
       {#if activeSection === 'logtypes'}
         <div class="content-section">
           <h3 class="content-title">Log Types</h3>
-          <p class="content-hint">Define the types of logs you can create (e.g. Task, Decision, Event). Deleting a type is blocked while logs use it.</p>
+          <p class="content-hint">Define the types of logs you can create (e.g. Task, History, Event). The first type is the default for new logs. An unused type can be deleted. A type in use can only be replaced: <em>Replace by…</em> moves all its logs (open and closed) to another type, then deletes it.</p>
 
           {#if deleteError}
             <p class="delete-error">{deleteError}</p>
           {/if}
           <div class="item-list">
             {#each logTypes as lt (lt.id)}
-              <div class="item-row">
+              {@const used = typeUsage.get(lt.id) ?? 0}
+              <div class="item-row" class:editing={editingId === lt.id || replacingId === lt.id}>
                 {#if editingId === lt.id}
                   <input
                     class="inline-input"
@@ -227,22 +267,45 @@
                     on:keydown={e => { if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') editingId = null; }}
                     autofocus
                   />
+                  <span class="usage">{logCountLabel(used)}</span>
+                  <span class="row-btn-slot" aria-hidden="true"></span>
+                {:else if replacingId === lt.id}
+                  <div class="replace-edit">
+                    <span class="replace-text">Move {logCountLabel(used)} from <strong>{lt.label}</strong> to</span>
+                    <select class="parent-select" bind:value={replaceTargetId}>
+                      {#each logTypes.filter(v => v.id !== lt.id) as opt (opt.id)}
+                        <option value={opt.id}>{opt.label}</option>
+                      {/each}
+                    </select>
+                    <button class="row-btn primary" on:click={confirmReplace} disabled={replaceTargetId === null}>Replace &amp; delete</button>
+                    <button class="row-btn" on:click={() => replacingId = null}>Cancel</button>
+                  </div>
                 {:else}
-                  <span class="item-label" on:click={() => startEdit(lt)} on:keydown role="button" tabindex="0">{lt.label}</span>
-                  <button class="del-btn" on:click={() => removeLogType(lt.id)} title="Delete">✕</button>
+                  <span class="item-label" on:click={() => startEdit(lt)} on:keydown role="button" tabindex="0" title="Click to rename">{lt.label}</span>
+                  <span class="usage">{logCountLabel(used)}</span>
+                  {#if used > 0}
+                    <button class="row-btn" on:click={() => startReplace(lt.id)} disabled={logTypes.length < 2}
+                      title={logTypes.length < 2 ? 'Add another log type first' : 'Move all its logs to another type, then delete it'}>Replace by…</button>
+                  {:else}
+                    <button class="row-btn danger" on:click={() => removeLogType(lt.id)} title="Delete this unused log type">Delete</button>
+                  {/if}
                 {/if}
               </div>
             {/each}
 
             {#if showNewLogType}
-              <input
-                class="inline-input"
-                bind:value={newLogTypeInput}
-                placeholder="New log type…"
-                on:blur={() => { showNewLogType = false; newLogTypeInput = ''; }}
-                on:keydown={e => { if (e.key === 'Enter') { e.preventDefault(); addLogType(); } if (e.key === 'Escape') { showNewLogType = false; newLogTypeInput = ''; } }}
-                autofocus
-              />
+              <div class="item-row editing">
+                <input
+                  class="inline-input"
+                  bind:value={newLogTypeInput}
+                  placeholder="New log type name…"
+                  on:blur={cancelAddLogType}
+                  on:keydown={e => { if (e.key === 'Enter') { e.preventDefault(); addLogType(); } if (e.key === 'Escape') cancelAddLogType(); }}
+                  autofocus
+                />
+                <button class="row-btn primary" on:mousedown={keepFocus} on:click={addLogType} disabled={!newLogTypeInput.trim()}>Add</button>
+                <button class="row-btn" on:mousedown={keepFocus} on:click={cancelAddLogType}>Cancel</button>
+              </div>
             {:else}
               <button class="add-btn" on:click={() => showNewLogType = true}>+ Add log type</button>
             {/if}
@@ -448,13 +511,18 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 9px 14px;
+    /* Same height whatever the row shows (label, input, buttons), so the list never jumps */
+    min-height: 42px;
+    transition: border-color 0.15s;
   }
+  /* Hover only outlines the row, the same way for every row. (Recoloring the
+     label made a just-added row, which appears under the cursor, look different.) */
+  .item-row:hover:not(.editing) { border-color: var(--text-muted); }
 
   .item-label {
     flex: 1; font-size: 14px; color: var(--text);
-    cursor: pointer;
+    cursor: text;
   }
-  .item-label:hover { color: var(--accent); }
 
   .del-btn {
     background: none; border: none;
@@ -464,6 +532,30 @@
     transition: color 0.15s, background 0.15s;
   }
   .del-btn:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
+
+  .usage { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+
+  /* Log type row actions: Replace by… / Delete / Add / Cancel share one look */
+  .row-btn {
+    min-width: 100px; /* ≥ the natural width of "Replace by…", so it and "Delete" match */
+    background: none; border: 1px solid var(--border);
+    color: var(--text-muted); cursor: pointer;
+    font-size: 12px; font-weight: 500; font-family: inherit;
+    padding: 3px 10px; border-radius: 6px; flex-shrink: 0;
+    text-align: center;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .row-btn:hover:not(:disabled) { color: var(--text); border-color: var(--text-muted); }
+  .row-btn.danger:hover:not(:disabled) { color: #ef4444; border-color: #ef4444; background: rgba(239,68,68,0.08); }
+  .row-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .row-btn.primary:hover:not(:disabled) { color: #fff; border-color: var(--accent); filter: brightness(1.1); }
+  .row-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  /* Keeps the usage count in place while a row is being renamed */
+  .row-btn-slot { width: 100px; flex-shrink: 0; }
+
+  .item-row.editing { border-color: var(--accent); }
+  .replace-edit { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .replace-text { font-size: 13px; color: var(--text); }
 
   .inline-input {
     flex: 1;
@@ -481,6 +573,7 @@
     border: 1.5px dashed var(--border);
     border-radius: 8px;
     padding: 9px 14px;
+    min-height: 42px; /* same as .item-row: the add row opens without a jump */
     cursor: pointer;
     text-align: left;
     font-family: inherit;

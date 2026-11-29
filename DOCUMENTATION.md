@@ -69,6 +69,7 @@ Picklist values for each user-customizable input (four categories + log type).
 
 #### Notes
 - A picklist value (log type or category value) can only be deleted if **nothing references it** — no log uses it as a type or category, and no project uses it as a category (enforced server-side). The error reports how many items still use it.
+- A **log type** in use can instead be **replaced by** another log type (`replace_log_type` command → `picklist_repo::replace_log_type`): in one transaction, every log of the old type — open, closed and template logs — is switched to the new type, then the old type is deleted. Replacing a type by itself, or by a value that is not a log type, is refused and changes nothing.
 - Values are always displayed in alphabetical order.
 
 ### Table: `projects`
@@ -153,7 +154,7 @@ To keep the record intact, the structural entities are protected from deletion s
 |---|---|---|
 | Log | always | — |
 | Project | it has no sub-projects **and** no logs | it has sub-projects, or it still contains logs |
-| Log type | no log uses it | any log is of that type |
+| Log type | no log uses it | any log is of that type — use **Replace by…** instead (moves its logs to another type, then deletes it) |
 | Category value | no log **and** no project uses it | any log or project has it assigned |
 
 All blocks are enforced in the repository layer and surfaced as inline error text in the relevant editor (Project Editor / Settings page).
@@ -232,7 +233,7 @@ Two ways to clear:
 A **full page** at `/settings`, reached via the **Settings** tab in the navigation bar (no longer a modal or gear button). Same design as before the conversion: a page header, a left-side section nav, and a content area on the right. Sections:
 1. **Appearance** — dark/light mode toggle; **Layout density** picklist (Compact / Normal / Comfortable) controlling spacing app-wide
 2. **Category Labels** — rename the 4 category labels
-3. **Log Types** — add, rename, delete log types (delete blocked if logs use it)
+3. **Log Types** — one row per type, all rows the same height and style: name, usage count (open, closed and template logs), and one action button. A type **in use** shows **Replace by…** (disabled with a tooltip if it is the only type), which turns the row into `Move N logs from {type} to [type ▾] [Replace & delete] [Cancel]`: confirming moves all of its logs to the chosen type and deletes it. An **unused** type shows **Delete** instead (same button style, red on hover). Click a name to rename it inline (Enter/blur saves, Esc cancels). **+ Add log type** opens a row of the same shape — name input + **Add** / **Cancel** (Enter adds, Esc or clicking away cancels). Rows being edited (add, rename, replace) get an accent border; hovering a row only outlines it. The first type (lowest id) is the default for new logs.
 4. **Projects** — add, rename, delete projects with parent picker
 
 Each section has a title and a short description above its controls. Settings rows use a consistent `label + description` on the left, control on the right pattern.

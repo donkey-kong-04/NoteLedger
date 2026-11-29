@@ -55,6 +55,12 @@ fn delete_picklist_value(state: State<AppState>, id: i64) -> Result<(), String> 
     db::picklist_repo::delete(&conn, id).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn replace_log_type(state: State<AppState>, from_id: i64, to_id: i64) -> Result<usize, String> {
+    let conn = state.0.lock().unwrap();
+    db::picklist_repo::replace_log_type(&conn, from_id, to_id).map_err(|e| e.to_string())
+}
+
 // ── Projects ──────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -179,7 +185,7 @@ pub fn run() {
         .manage(AppState(Mutex::new(conn)))
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings,
-            get_all_picklists, create_picklist_value, update_picklist_value, delete_picklist_value,
+            get_all_picklists, create_picklist_value, update_picklist_value, delete_picklist_value, replace_log_type,
             get_projects, create_project, update_project, delete_project, clone_project,
             get_project_links, create_project_link, update_project_link, delete_project_link,
             get_logs, create_log, update_log, delete_log,
