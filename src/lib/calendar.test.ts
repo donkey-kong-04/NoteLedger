@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, monthWeeks, shownWeeks, groupByDate, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
+import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, nextWeekday, monthWeeks, shownWeeks, groupByDate, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
 
 describe('dateKey', () => {
   it('formats local dates as YYYY-MM-DD', () => {
@@ -106,6 +106,27 @@ describe('addWeeks', () => {
 
   it('is DST-safe (Europe: clocks go back on Oct 25, 2026)', () => {
     expect(addWeeks('2026-10-22', 1)).toBe('2026-10-29');
+  });
+});
+
+describe('nextWeekday', () => {
+  it('gives the first such weekday strictly after the date, so repeating moves on', () => {
+    // Next Monday: from Monday 23/11 → 30/11, then → 7/12
+    expect(nextWeekday('2026-11-23', 1)).toBe('2026-11-30');
+    expect(nextWeekday('2026-11-30', 1)).toBe('2026-12-07');
+    // Next Friday: from Monday 23/11 → 27/11, then → 4/12
+    expect(nextWeekday('2026-11-23', 5)).toBe('2026-11-27');
+    expect(nextWeekday('2026-11-27', 5)).toBe('2026-12-04');
+  });
+
+  it('crosses weekends, months and years', () => {
+    expect(nextWeekday('2026-11-29', 1)).toBe('2026-11-30'); // Sunday → next day
+    expect(nextWeekday('2026-11-28', 5)).toBe('2026-12-04'); // Saturday → Friday after
+    expect(nextWeekday('2026-12-31', 1)).toBe('2027-01-04');
+  });
+
+  it('is DST-safe (Europe: clocks go back on Oct 25, 2026)', () => {
+    expect(nextWeekday('2026-10-23', 5)).toBe('2026-10-30');
   });
 });
 

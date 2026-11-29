@@ -5,7 +5,7 @@
   import type { Log, PicklistValue, Project } from '../types';
   import { CAT_COLORS, sortedProjectOptions } from '../types';
   import { createLog, updateLog, deleteLog, createPicklistValue, picklists } from '../store';
-  import { addWeeks } from '../calendar';
+  import { addWeeks, nextWeekday } from '../calendar';
 
   export let log: Log | null = null;
   export let logTypes: PicklistValue[];
@@ -57,12 +57,6 @@
     d.setDate(d.getDate() + n);
     return fmtLocal(d);
   }
-  // Days until the next `dow` (0=Sun..6=Sat), always in the future (never 0).
-  function daysUntilNext(dow: number): number {
-    return ((dow - new Date().getDay() + 7) % 7) || 7;
-  }
-  // Weeks start on Monday: "next week X" = X of the week starting next Monday.
-  const nextMonday = daysUntilNext(1);
 
   // Briefly highlight the date input after a quick-date click so the eye is
   // drawn to the changed value; no persistent selected state on the badges.
@@ -74,15 +68,17 @@
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => dateFlash = false, 300);
   }
-  // +1/+2 wk count from the log's saved due date (same weekday), or from
-  // today when it has none — so they don't add up when clicked twice.
-  const weekBase = draft.due_date || plusDays(0);
-  const weekBaseLabel = draft.due_date ? 'the current due date' : 'today';
-  const QUICK_DATES = [
-    { label: 'Today',     title: 'Today',            value: plusDays(0) },
-    { label: 'Next Fri.', title: 'Next week Friday', value: plusDays(nextMonday + 4) },
-    { label: '+1 wk',     title: `1 week after ${weekBaseLabel}`,  value: addWeeks(weekBase, 1) },
-    { label: '+2 wk',     title: `2 weeks after ${weekBaseLabel}`, value: addWeeks(weekBase, 2) },
+  // Every badge but Today counts from the date currently in the field (today
+  // when it's empty), so clicking one again keeps moving forward: Next Mon.
+  // on a Monday gives the Monday after, +1 wk twice adds up to 2 weeks.
+  $: dateBase = dueDateStr || plusDays(0);
+  $: baseLabel = dueDateStr ? 'the date in the field' : 'today';
+  $: QUICK_DATES = [
+    { label: 'Today',     title: 'Today',                            value: plusDays(0) },
+    { label: 'Next Mon.', title: `First Monday after ${baseLabel}`,  value: nextWeekday(dateBase, 1) },
+    { label: 'Next Fri.', title: `First Friday after ${baseLabel}`,  value: nextWeekday(dateBase, 5) },
+    { label: '+1 wk',     title: `1 week after ${baseLabel}`,        value: addWeeks(dateBase, 1) },
+    { label: '+2 wk',     title: `2 weeks after ${baseLabel}`,       value: addWeeks(dateBase, 2) },
   ];
 
   function toggleCat(slot: 1|2|3|4, id: number) {

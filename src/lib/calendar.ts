@@ -36,6 +36,12 @@ export function addWeeks(key: string, weeks: number): string {
   return dateKey(addDays(parseDateKey(key), 7 * weeks));
 }
 
+/** The key of the first `dow` (0 = Sunday … 6 = Saturday) strictly after `key`. */
+export function nextWeekday(key: string, dow: number): string {
+  const d = parseDateKey(key);
+  return dateKey(addDays(d, ((dow - d.getDay() + 7) % 7) || 7));
+}
+
 /** Monday–Sunday dates of every week that touches the month (month is 0-based). */
 export function monthWeeks(year: number, month: number): Date[][] {
   const last = new Date(year, month + 1, 0);
