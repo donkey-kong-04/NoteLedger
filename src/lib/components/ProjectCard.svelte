@@ -84,7 +84,10 @@
     ].filter(x => x.val) as { val: PicklistValue; type: string }[];
   }
 
-  $: ownLinks = allLinks.filter(l => l.project_id === project.id);
+  // Links are shown alphabetically by label (case-insensitive, natural number order).
+  $: ownLinks = allLinks
+    .filter(l => l.project_id === project.id)
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
 
   $: tokens = filterable ? $searchTokens : [];
 

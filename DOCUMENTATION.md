@@ -114,7 +114,7 @@ Labelled URLs attached to a project.
 | label | TEXT | No | — | Display label shown on the link card |
 | url | TEXT | No | — | Full URL (e.g. `https://…`) |
 
-Links are displayed in the project card body, above the logs table. Clicking opens the URL in the system default browser.
+Links are displayed in the project card body, above the logs table, **sorted alphabetically by label** (case-insensitive, natural number order — e.g. "Doc 2" before "Doc 10"). Clicking opens the URL in the system default browser.
 
 ### Table: `logs`
 A single log entry.
@@ -277,7 +277,7 @@ Projects are displayed as a vertical tree list (not a grid). Each level of nesti
 Each **project card** contains:
 - **Header row**: fold chevron (hides/shows the card's logs) | project title (clickable → opens Project Editor) | **filter icon** (small funnel — sets the project filter to this project, same as picking it in the project lookup; clicking it again on the filtered project clears the filter; shown in accent color while active; hidden on the Templates page via `filterable={false}`) | assigned category badges (inline, wrapping) | "Closed" pill (if closed) | open/total log count badge | **＋ Sub-project** button | **＋ Link** button | **+** button
 - **Body** (shown when the project has logs or links): no tabs — links and logs are shown together, **links always first**, then the logs table. Each section only appears when it has content (no empty-state placeholders). Sub-projects render below the card.
-  - **Links**: project links displayed as Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs table. Clicking a card opens the URL in the system default browser. A ✎ button opens the Link Editor.
+  - **Links**: project links displayed as Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs table, **ordered alphabetically by label**. Clicking a card opens the URL in the system default browser. A ✎ button opens the Link Editor.
   - **Logs table**: bordered table with columns **Title**, **Deadline**, **Description** — sorted: open logs with due date ASC, then open logs without due date, then closed logs with due date **DESC** (most recent deadline first), then closed logs without due date. Order comes from `compareLogs()` in `types.ts`. Closed log rows are greyed out. Descriptions are always fully visible (no hover needed). The **Title** cell shows the log title, then a muted meta line below it reading `{log type} · Open since {N} days` (open logs only — "Open since today" / "1 day" / "N days", computed from the log's creation/start date; closed logs show just the log type), then any category badges. **Clicking anywhere on a log row opens the Log Editor** — with one exception: clicking a link inside the description opens that link in the browser instead.
 - Sub-projects rendered nested below the body: each sub-project is connected to its parent by **tree connector lines** (a vertical trunk plus an elbow into each child's header, colored like the project headers), making the hierarchy path visually explicit.
 
