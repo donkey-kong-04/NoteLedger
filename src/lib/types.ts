@@ -104,7 +104,7 @@ export function handleLinkClick(e: MouseEvent) {
 }
 
 export const CAT_COLORS: Record<string, { hex: string; rgb: string }> = {
-  category_1: { hex: '#6366f1', rgb: '99,102,241' },
+  category_1: { hex: '#d97706', rgb: '217,119,6' },
   category_2: { hex: '#10b981', rgb: '16,185,129' },
   category_3: { hex: '#e11d48', rgb: '225,29,72' },
   category_4: { hex: '#06b6d4', rgb: '6,182,212' },

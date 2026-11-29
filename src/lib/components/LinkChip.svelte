@@ -57,8 +57,7 @@
 
   /* Category value link: highlighted in its category color — tinted
      background and a solid left bar (like the calendar cards), plain text so
-     it reads well on any tint and differs from a project link even when the
-     category color matches the accent (category 1). */
+     it reads well on any tint and stays distinct from a project link. */
   .link-card.cat {
     background: rgba(var(--link-rgb), 0.18);
     border-color: rgba(var(--link-rgb), 0.55);
