@@ -29,7 +29,7 @@
     category2_ids: [...(project.category2_ids ?? [])],
     category3_ids: [...(project.category3_ids ?? [])],
     category4_ids: [...(project.category4_ids ?? [])],
-  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: null, end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [] };
+  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [] };
 
   let confirmDelete = false;
   let error = '';

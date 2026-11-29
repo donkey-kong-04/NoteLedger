@@ -42,7 +42,9 @@
     category4_ids: log?.category4_ids ? [...log.category4_ids] : [],
   };
 
-  let dueDateStr = draft.due_date ?? '';
+  // New logs start due today; existing logs keep their date (or stay empty
+  // for legacy rows, which must get one before saving).
+  let dueDateStr = draft.due_date ?? (isNew ? plusDays(0) : '');
   let confirmDelete = false;
 
   // ── Quick due-date badges ──────────────────────────────────────────────
