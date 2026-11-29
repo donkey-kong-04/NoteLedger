@@ -3,13 +3,14 @@ use crate::models::picklist::PicklistValue;
 
 pub fn list(conn: &Connection, picklist_type: &str) -> Result<Vec<PicklistValue>> {
     let mut stmt = conn.prepare(
-        "SELECT id, type, label FROM user_customizable_input WHERE type = ?1 ORDER BY id"
+        "SELECT id, type, label, show_on_calendar FROM user_customizable_input WHERE type = ?1 ORDER BY id"
     )?;
     let rows = stmt.query_map(params![picklist_type], |row| {
         Ok(PicklistValue {
             id: row.get(0)?,
             picklist_type: row.get(1)?,
             label: row.get(2)?,
+            show_on_calendar: row.get(3)?,
         })
     })?;
     rows.collect()
@@ -17,13 +18,14 @@ pub fn list(conn: &Connection, picklist_type: &str) -> Result<Vec<PicklistValue>
 
 pub fn list_all(conn: &Connection) -> Result<Vec<PicklistValue>> {
     let mut stmt = conn.prepare(
-        "SELECT id, type, label FROM user_customizable_input ORDER BY type, id"
+        "SELECT id, type, label, show_on_calendar FROM user_customizable_input ORDER BY type, id"
     )?;
     let rows = stmt.query_map([], |row| {
         Ok(PicklistValue {
             id: row.get(0)?,
             picklist_type: row.get(1)?,
             label: row.get(2)?,
+            show_on_calendar: row.get(3)?,
         })
     })?;
     rows.collect()
@@ -41,6 +43,14 @@ pub fn update(conn: &Connection, id: i64, label: &str) -> Result<()> {
     conn.execute(
         "UPDATE user_customizable_input SET label = ?1 WHERE id = ?2",
         params![label, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_show_on_calendar(conn: &Connection, id: i64, show: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE user_customizable_input SET show_on_calendar = ?1 WHERE id = ?2 AND type = 'log_type'",
+        params![show, id],
     )?;
     Ok(())
 }

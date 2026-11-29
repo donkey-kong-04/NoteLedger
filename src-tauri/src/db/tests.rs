@@ -429,8 +429,48 @@ fn migration_v13_adds_value_links_to_a_v12_db() {
     conn.execute_batch("DROP TABLE category_value_links; PRAGMA user_version = 12;").unwrap();
     schema::migrate(&conn).unwrap();
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, schema::LATEST_VERSION);
     let cat = picklist_repo::insert(&conn, "category_4", "V").unwrap();
     value_link_repo::insert(&conn, &value_link(cat, "L")).unwrap();
     assert_eq!(value_link_repo::list_all(&conn).unwrap().len(), 1);
+}
+
+#[test]
+fn migration_v14_turns_calendar_display_on_for_existing_log_types() {
+    let conn = mem();
+    let custom = picklist_repo::insert(&conn, "log_type", "Custom").unwrap();
+    // Rebuild the v13 table (no show_on_calendar column) with the same rows.
+    conn.execute_batch("
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE uci_old (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, label TEXT NOT NULL);
+        INSERT INTO uci_old (id, type, label) SELECT id, type, label FROM user_customizable_input;
+        DROP TABLE user_customizable_input;
+        ALTER TABLE uci_old RENAME TO user_customizable_input;
+        PRAGMA foreign_keys = ON;
+        PRAGMA user_version = 13;
+    ").unwrap();
+    schema::migrate(&conn).unwrap();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 14);
+    let types = picklist_repo::list(&conn, "log_type").unwrap();
+    assert!(types.iter().any(|v| v.id == custom));
+    assert!(types.iter().all(|v| v.show_on_calendar), "existing types stay on the calendar");
+}
+
+#[test]
+fn log_type_calendar_display_can_be_toggled() {
+    let conn = mem();
+    let t = picklist_repo::insert(&conn, "log_type", "Note").unwrap();
+    let get = |conn: &Connection| picklist_repo::list(conn, "log_type").unwrap()
+        .into_iter().find(|v| v.id == t).unwrap().show_on_calendar;
+    assert!(get(&conn), "new log types show on the calendar");
+    picklist_repo::set_show_on_calendar(&conn, t, false).unwrap();
+    assert!(!get(&conn));
+    picklist_repo::set_show_on_calendar(&conn, t, true).unwrap();
+    assert!(get(&conn));
+
+    // Category values are not affected.
+    let cat = picklist_repo::insert(&conn, "category_1", "C").unwrap();
+    picklist_repo::set_show_on_calendar(&conn, cat, false).unwrap();
+    assert!(picklist_repo::list(&conn, "category_1").unwrap()[0].show_on_calendar);
 }

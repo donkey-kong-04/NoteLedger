@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 13;
+pub const LATEST_VERSION: i64 = 14;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -302,6 +302,22 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             );
             PRAGMA user_version = 13;
         ")?;
+    }
+
+    if version < 14 {
+        // Per log type: are its open logs listed on the Calendar? Defaults to
+        // yes so the Calendar looks the same after the update. Only read for
+        // log types; category values carry it too but ignore it.
+        let has_col: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('user_customizable_input') WHERE name = 'show_on_calendar'",
+            [], |r| r.get(0),
+        )?;
+        if has_col == 0 {
+            conn.execute_batch(
+                "ALTER TABLE user_customizable_input ADD COLUMN show_on_calendar BOOLEAN NOT NULL DEFAULT 1;"
+            )?;
+        }
+        conn.execute_batch("PRAGMA user_version = 14;")?;
     }
 
     Ok(())

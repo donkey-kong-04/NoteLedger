@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, picklists, projects, logs, valueLinks, saveSettings, createPicklistValue, updatePicklistValue, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
+  import { settings, picklists, projects, logs, valueLinks, saveSettings, createPicklistValue, updatePicklistValue, setLogTypeOnCalendar, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
   import { CAT_COLORS } from '$lib/types';
   import type { PicklistValue, Project, Density, ValueLink } from '$lib/types';
   import { dateKey } from '$lib/calendar';
@@ -327,7 +327,7 @@
       {#if activeSection === 'logtypes'}
         <div class="content-section">
           <h3 class="content-title">Log Types</h3>
-          <p class="content-hint">Define the types of logs you can create (e.g. Task, History, Event). The first type is the default for new logs. An unused type can be deleted. A type in use can only be replaced: <em>Replace by…</em> moves all its logs (open and closed) to another type, then deletes it.</p>
+          <p class="content-hint">Define the types of logs you can create (e.g. Task, History, Event). The first type is the default for new logs. An unused type can be deleted. A type in use can only be replaced: <em>Replace by…</em> moves all its logs (open and closed) to another type, then deletes it. <em>On calendar</em> sets whether the type's open logs are listed on the Calendar.</p>
 
           {#if deleteError}
             <p class="delete-error">{deleteError}</p>
@@ -345,6 +345,10 @@
                     autofocus
                   />
                   <span class="usage">{logCountLabel(used)}</span>
+                  <label class="cal-check" title="List this type's open logs on the Calendar">
+                    <input type="checkbox" on:mousedown={keepFocus} checked={lt.show_on_calendar} on:change={e => setLogTypeOnCalendar(lt.id, e.currentTarget.checked)} />
+                    On calendar
+                  </label>
                   <span class="row-btn-slot" aria-hidden="true"></span>
                 {:else if replacingId === lt.id}
                   <div class="replace-edit">
@@ -360,6 +364,10 @@
                 {:else}
                   <span class="item-label" on:click={() => startEdit(lt)} on:keydown role="button" tabindex="0" title="Click to rename">{lt.label}</span>
                   <span class="usage">{logCountLabel(used)}</span>
+                  <label class="cal-check" title="List this type's open logs on the Calendar">
+                    <input type="checkbox" checked={lt.show_on_calendar} on:change={e => setLogTypeOnCalendar(lt.id, e.currentTarget.checked)} />
+                    On calendar
+                  </label>
                   {#if used > 0}
                     <button class="row-btn" on:click={() => startReplace(lt.id)} disabled={logTypes.length < 2}
                       title={logTypes.length < 2 ? 'Add another log type first' : 'Move all its logs to another type, then delete it'}>Replace by…</button>
@@ -663,6 +671,12 @@
   .row-btn-slot { width: 100px; flex-shrink: 0; }
 
   .item-row.editing { border-color: var(--accent); }
+  .cal-check {
+    margin-left: 6px;
+    display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+    font-size: 12px; color: var(--text-muted); cursor: pointer; user-select: none;
+  }
+  .cal-check input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   .replace-edit { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
   .replace-text { font-size: 13px; color: var(--text); }
 

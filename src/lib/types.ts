@@ -13,6 +13,8 @@ export interface PicklistValue {
   id: number;
   picklist_type: string;
   label: string;
+  /** Log types only: whether its open logs show on the Calendar view. */
+  show_on_calendar: boolean;
 }
 
 export interface Project {

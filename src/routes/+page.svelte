@@ -4,10 +4,10 @@
   import LogEditor from '$lib/components/LogEditor.svelte';
   import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate } from '$lib/store';
   import type { Log, Project, PicklistValue } from '$lib/types';
-  import { compareLogs, deadlineLevel } from '$lib/types';
+  import { deadlineLevel } from '$lib/types';
   import { computeVisibility, displayedProjectIds } from '$lib/filters';
   import { densityStyle } from '$lib/density';
-  import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, monthWeeks, shownWeeks, groupByDate, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
+  import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, monthWeeks, shownWeeks, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
 
   $: isDark = $settings.dark_mode;
   $: pageDensityStyle = densityStyle($settings.density);
@@ -21,12 +21,13 @@
 
   // ── Projects ──────────────────────────────────────────────────────────────
   // No filters on this page: every open project with at least one open log of
-  // its own, placed on its date — except closed projects (or under a closed
-  // ancestor — hidden like in the unfiltered Project view) and templates.
-  // Each project's card lists its own open logs, whatever their due date
+  // its own whose type shows on the Calendar (Settings → Log Types), placed on
+  // its date — except closed projects (or under a closed ancestor — hidden like
+  // in the unfiltered Project view) and templates.
+  // Each project's card lists those logs, whatever their due date
   // (sub-projects have their own card).
   $: shownProjectIds = displayedProjectIds($liveProjects, computeVisibility($liveProjects, $logs, null, false, true));
-  $: openLogsByProject = openLogsOf($logs);
+  $: openLogsByProject = calendarLogsByProject($logs, $picklists);
   $: calendarProjects = $liveProjects.filter(p => p.date && shownProjectIds.has(p.id) && openLogsByProject.has(p.id));
 
   // Each day's project cards, sorted A-Z by project path.
@@ -35,22 +36,6 @@
     [...groupByDate(calendarProjects, p => p.date)]
       .map(([key, dayProjects]) => [key, projectCards(dayProjects, $liveProjects, openLogsByProject)] as const)
   );
-
-  // Open logs per project id: by due date (no date last), titles A-Z on ties.
-  function openLogsOf(allLogs: Log[]): Map<number, Log[]> {
-    const byProject = new Map<number, Log[]>();
-    const open = allLogs
-      .filter(l => !l.is_closed)
-      .sort((a, b) => a.title.localeCompare(b.title))
-      .sort(compareLogs);
-    for (const log of open) {
-      const id = Number(log.project_id);
-      const list = byProject.get(id);
-      if (list) list.push(log);
-      else byProject.set(id, [log]);
-    }
-    return byProject;
-  }
 
   function projectCards(dayProjects: Project[], allProjects: Project[], logsByProject: Map<number, Log[]>): ProjectCard[] {
     return dayProjects

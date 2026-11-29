@@ -37,4 +37,6 @@ pub struct PicklistValue {
     pub id: i64,
     pub picklist_type: String,
     pub label: String,
+    /// Log types only: whether its open logs show on the Calendar view.
+    pub show_on_calendar: bool,
 }

@@ -167,6 +167,11 @@ export async function updatePicklistValue(id: number, label: string) {
   picklists.update(p => p.map(v => v.id === id ? { ...v, label } : v));
 }
 
+export async function setLogTypeOnCalendar(id: number, show: boolean) {
+  await invoke('set_log_type_on_calendar', { id, show });
+  picklists.update(p => p.map(v => v.id === id ? { ...v, show_on_calendar: show } : v));
+}
+
 export async function deletePicklistValue(id: number) {
   await invoke('delete_picklist_value', { id });
   picklists.update(p => p.filter(v => v.id !== id));

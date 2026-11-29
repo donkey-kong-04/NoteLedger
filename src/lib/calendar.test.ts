@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, nextWeekday, monthWeeks, shownWeeks, groupByDate, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
+import type { Log, PicklistValue } from './types';
+import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, nextWeekday, monthWeeks, shownWeeks, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
 
 describe('dateKey', () => {
   it('formats local dates as YYYY-MM-DD', () => {
@@ -148,5 +149,32 @@ describe('shownWeeks', () => {
     const due = new Set(['2026-09-29']); // Tuesday of the Sep 28 row, but September's day
     expect(mondays(shownWeeks(october, 9, weekStart, due))).not.toContain('2026-09-28');
     expect(mondays(shownWeeks(monthWeeks(2026, 8), 8, weekStart, due))).toContain('2026-09-28');
+  });
+});
+
+describe('calendarLogsByProject', () => {
+  const log = (id: number, project_id: number, type_id: number, extra: Partial<Log> = {}): Log => ({
+    id, type_id, title: `L${id}`, description: '', closed_description: '', start_date: '2026-01-01',
+    due_date: null, is_closed: false, closed_date: null, project_id,
+    category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], ...extra,
+  });
+  const type = (id: number, show_on_calendar: boolean): PicklistValue =>
+    ({ id, picklist_type: 'log_type', label: `T${id}`, show_on_calendar });
+
+  it('keeps only open logs whose type shows on the calendar', () => {
+    const types = [type(1, true), type(2, false)];
+    const logs = [log(1, 10, 1), log(2, 10, 2), log(3, 10, 1, { is_closed: true }), log(4, 20, 2)];
+    const byProject = calendarLogsByProject(logs, types);
+    expect(byProject.get(10)?.map(l => l.id)).toEqual([1]);
+    expect(byProject.has(20)).toBe(false); // only hidden-type logs: no card
+  });
+
+  it('sorts by due date (none last), then title', () => {
+    const logs = [
+      log(1, 1, 1, { title: 'b' }),
+      log(2, 1, 1, { title: 'z', due_date: '2026-03-01' }),
+      log(3, 1, 1, { title: 'a' }),
+    ];
+    expect(calendarLogsByProject(logs, [type(1, true)]).get(1)?.map(l => l.id)).toEqual([2, 3, 1]);
   });
 });

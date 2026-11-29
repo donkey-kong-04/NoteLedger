@@ -1,6 +1,9 @@
 // Date helpers for the Calendar view. Dates are local 'YYYY-MM-DD' keys (the
 // format of Log.due_date); weeks run Monday → Sunday.
 
+import type { Log, PicklistValue } from './types';
+import { compareLogs } from './types';
+
 export function dateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -87,4 +90,24 @@ export function groupByDate<T>(items: T[], key: (item: T) => string): Map<string
     else map.set(k, [item]);
   }
   return map;
+}
+
+// Open logs per project id, keeping only logs whose type is set to show on the
+// Calendar (Settings → Log Types). By due date (no date last), titles A-Z on ties.
+export function calendarLogsByProject(allLogs: Log[], picklists: PicklistValue[]): Map<number, Log[]> {
+  const hidden = new Set(
+    picklists.filter(v => v.picklist_type === 'log_type' && !v.show_on_calendar).map(v => v.id)
+  );
+  const byProject = new Map<number, Log[]>();
+  const open = allLogs
+    .filter(l => !l.is_closed && !hidden.has(l.type_id))
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .sort(compareLogs);
+  for (const log of open) {
+    const id = Number(log.project_id);
+    const list = byProject.get(id);
+    if (list) list.push(log);
+    else byProject.set(id, [log]);
+  }
+  return byProject;
 }
