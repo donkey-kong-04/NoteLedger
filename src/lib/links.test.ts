@@ -70,9 +70,32 @@ describe('valueLinksOf', () => {
     ]);
   });
 
-  it('shows nothing for values the project only inherits or does not have', () => {
-    const child = project(2, { parent_id: 1 }); // parent's values are inherited, not its own
-    expect(valueLinksOf(child, links, values)).toEqual([]);
+  it('shows nothing for values the project does not have', () => {
+    expect(valueLinksOf(project(2), links, values)).toEqual([]);
+  });
+
+  it('includes values inherited from every ancestor, each once', () => {
+    // Bug report: the category is set on the top project only, and its links
+    // must also show on every sub-project.
+    const top = project(1, { category1_ids: [1], category2_ids: [3] });
+    const mid = project(2, { parent_id: 1, category1_ids: [1] }); // also carries Acme itself
+    const leaf = project(3, { parent_id: 2 });
+    const all = [top, mid, leaf];
+    const expected = [
+      ['category_1', 'Acme', 'a Acme doc'],
+      ['category_1', 'Acme', 'b Acme doc'],
+      ['category_2', 'SAP', 'SAP wiki'],
+    ];
+    for (const p of [top, mid, leaf])
+      expect(valueLinksOf(p, links, values, all).map(x => [x.catType, x.value.label, x.link.label])).toEqual(expected);
+    // Without the project list, only the project's own values count.
+    expect(valueLinksOf(leaf, links, values)).toEqual([]);
+  });
+
+  it('does not loop on a parent cycle', () => {
+    const a = project(1, { parent_id: 2, category1_ids: [1] });
+    const b = project(2, { parent_id: 1, category2_ids: [3] });
+    expect(valueLinksOf(a, links, values, [a, b]).map(x => x.link.label)).toEqual(['a Acme doc', 'b Acme doc', 'SAP wiki']);
   });
 });
 
@@ -110,5 +133,10 @@ describe('projectsWithValue', () => {
     const ps = [project(1, { category2_ids: [3] }), project(2), project(3, { category2_ids: [3, 1] })];
     expect(projectsWithValue(ps, 3).map(p => p.id)).toEqual([1, 3]);
     expect(projectsWithValue(ps, 4)).toEqual([]);
+  });
+
+  it('counts sub-projects inheriting the value from a parent', () => {
+    const ps = [project(1, { category2_ids: [3] }), project(2, { parent_id: 1 }), project(3, { parent_id: 2 }), project(4)];
+    expect(projectsWithValue(ps, 3).map(p => p.id)).toEqual([1, 2, 3]);
   });
 });

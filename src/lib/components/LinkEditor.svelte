@@ -38,8 +38,8 @@
 
   $: project = projectId != null ? $projects.find(p => p.id === projectId) ?? null : null;
   // A new link from a project card can go on the project or on one of the
-  // category values assigned to it (the badges in its header).
-  $: choices = isNew && project && valueId == null ? projectValues(project, $picklists) : [];
+  // category values it carries, own or inherited from a parent project.
+  $: choices = isNew && project && valueId == null ? projectValues(project, $picklists, $projects) : [];
   $: targetValue = target.kind === 'value' ? $picklists.find(v => v.id === target.id) ?? null : null;
   $: catLabels = {
     category_1: $settings.category1_label, category_2: $settings.category2_label,

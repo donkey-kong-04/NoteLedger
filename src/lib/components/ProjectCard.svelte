@@ -86,10 +86,11 @@
     ].filter(x => x.val) as { val: PicklistValue; type: string }[];
   }
 
-  // Links: the project's own and those of its own category values (a value's
-  // links show on every project carrying it), in one list sorted by label;
-  // category links stand out by their category color.
-  $: cardLinks = cardLinksOf(project, allLinks, allValueLinks, [...cat1Vals, ...cat2Vals, ...cat3Vals, ...cat4Vals]);
+  // Links: the project's own and those of its category values, own or
+  // inherited from parent projects (a value's links show on every project
+  // carrying it), in one list sorted by label; category links stand out by
+  // their category color.
+  $: cardLinks = cardLinksOf(project, allLinks, allValueLinks, [...cat1Vals, ...cat2Vals, ...cat3Vals, ...cat4Vals], allProjects);
   $: hasLinks = cardLinks.length > 0;
   $: catLabels = {
     category_1: $settings.category1_label, category_2: $settings.category2_label,
