@@ -233,6 +233,7 @@
     --surface-2:    #f3f4f6;
     --surface-3:    #e5e7eb;
     --surface-hover:#dde0e8;
+    --row-hover:    #eceefe;
     --card-bg:      #ffffff;
     --border:       #e5e7eb;
     --project-header: #ccd2dd;
@@ -263,6 +264,7 @@
     --surface-2:    #1f2937;
     --surface-3:    #374151;
     --surface-hover:#4b5563;
+    --row-hover:    #262b55;
     --card-bg:      #1f2937;
     --border:       #374151;
     --project-header: #374151;

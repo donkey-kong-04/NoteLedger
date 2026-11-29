@@ -196,7 +196,7 @@
             <tbody>
               {#each ownLogs as log (log.id)}
                 {@const dl = log.due_date && !log.is_closed ? deadlineColor(log.due_date) : null}
-                {@const dlText = dl ? contrastText(dl) : '#fff'}
+                {@const dlText = dl ? contrastText(dl) : 'var(--text-muted)'}
                 {@const badges = getCatBadges(log)}
                 {@const type = getLogType(log)}
                 {@const typeMeta = [type?.label, openSinceLabel(log)].filter(Boolean).join(' · ')}
@@ -456,8 +456,11 @@
     cursor: pointer;
     transition: background 0.1s;
   }
-  .log-row:hover td { background: var(--surface-2); }
+  /* Open = plain surface, open:hover = accent tint, closed = grey (darker
+     grey on hover). Hover must never be grey, or it reads as "closed". */
+  .log-row:hover td { background: var(--row-hover, var(--surface-2)); }
   .log-row.log-closed td { background: var(--surface-3); opacity: 0.6; }
+  .log-row.log-closed:hover td { background: var(--surface-hover); }
 
   .log-row td {
     padding: 6px 8px;
