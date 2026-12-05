@@ -3,7 +3,7 @@ mod models;
 
 use std::sync::Mutex;
 use rusqlite::Connection;
-use tauri::{Emitter, State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use chrono::Local;
@@ -240,15 +240,14 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 // ── App setup ─────────────────────────────────────────────────────────────────
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
+fn open_database() -> Result<Connection, String> {
     let data_dir = dirs_next::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("note-ledger");
     std::fs::create_dir_all(&data_dir).ok();
     let db_path = data_dir.join("note_ledger.db");
 
-    let conn = db::open(db_path.to_str().unwrap()).unwrap_or_else(|e| {
+    db::open(db_path.to_str().unwrap()).map_err(|e| {
         // Leave a visible trace next to the DB (a bundled app has no console),
         // then refuse to start — the database has not been touched.
         let note = data_dir.join("STARTUP-ERROR.txt");
@@ -256,13 +255,28 @@ pub fn run() {
             "Note Ledger refused to start at {}.\n\nReason: {}\n\nYour database has NOT been modified. Fix the issue (e.g. free disk space) and relaunch.\n",
             chrono::Local::now(), e
         ));
-        panic!("Failed to open database: {}", e);
-    });
+        format!("Failed to open database: {}", e)
+    })
+}
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
     tauri::Builder::default()
+        // Only one Note Ledger may run at a time. This plugin must be registered
+        // first: when a second copy is launched, it hands over to the running one
+        // (which comes to the front, like a taskbar click) and exits before
+        // anything else starts. Plugins initialize before `setup`, so the second
+        // copy never opens or migrates the database.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
-        .manage(AppState(Mutex::new(conn)))
         .setup(|app| {
+            app.manage(AppState(Mutex::new(open_database()?)));
             setup_tray(app)?;
             Ok(())
         })

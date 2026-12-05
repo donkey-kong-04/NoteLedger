@@ -103,9 +103,7 @@ describe('cardLinksOf', () => {
   const plink = (id: number, label: string): ProjectLink =>
     ({ id, project_id: 1, label, url: `https://example.com/p${id}` });
 
-  it('sorts project and category links together by link label only', () => {
-    // Bug report: PPPP showed its project link "ARB folder" before the
-    // Architecture links "ABC" and "ARB Folder".
+  it('puts category links on their own row, before the project links, each row by label', () => {
     const p = project(1, { category1_ids: [1], category2_ids: [3], category4_ids: [4] });
     const out = cardLinksOf(
       p,
@@ -113,18 +111,23 @@ describe('cardLinksOf', () => {
       [vlink(1, 1, 'ABC'), vlink(2, 4, 'Doc 2'), vlink(3, 3, 'mid'), vlink(4, 2, 'Globex only')],
       values,
     );
-    expect(out.map(c => [c.kind, c.link.label])).toEqual([
-      ['value', 'ABC'], ['project', 'ARB folder'], ['value', 'Doc 2'], ['project', 'Doc 10'],
-      ['value', 'mid'], ['project', 'zulu'],
-    ]);
+    expect(out.category.map(c => c.link.label)).toEqual(['ABC', 'Doc 2', 'mid']);
+    expect(out.project.map(l => l.label)).toEqual(['ARB folder', 'Doc 10', 'zulu']);
   });
 
-  it('breaks label ties: project link, then category order, then value name', () => {
+  it('breaks category label ties by category order, then value name', () => {
     const p = project(1, { category1_ids: [2, 1], category4_ids: [4] });
     const out = cardLinksOf(p, [plink(1, 'Wiki')],
       [vlink(1, 4, 'wiki'), vlink(2, 2, 'WIKI'), vlink(3, 1, 'Wiki')], values);
-    expect(out.map(c => (c.kind === 'project' ? 'project' : c.value.label))).toEqual(
-      ['project', 'Acme', 'Globex', 'Zed']);
+    expect(out.category.map(c => c.value.label)).toEqual(['Acme', 'Globex', 'Zed']);
+    expect(out.project.map(l => l.label)).toEqual(['Wiki']);
+  });
+
+  it('inherits category links from parent projects', () => {
+    const ps = [project(10, { category1_ids: [1] }), project(1, { parent_id: 10 })];
+    const out = cardLinksOf(ps[1], [], [vlink(1, 1, 'ABC')], values, ps);
+    expect(out.category.map(c => c.link.label)).toEqual(['ABC']);
+    expect(out.project).toEqual([]);
   });
 });
 

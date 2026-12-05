@@ -90,12 +90,11 @@
     ].filter(x => x.val) as { val: PicklistValue; type: string }[];
   }
 
-  // Links: the project's own and those of its category values, own or
-  // inherited from parent projects (a value's links show on every project
-  // carrying it), in one list sorted by label; category links stand out by
-  // their category color.
+  // Links, in two rows: the links of the project's category values (own or
+  // inherited from parent projects — a value's links show on every project
+  // carrying it), in their category color, then the project's own links.
   $: cardLinks = cardLinksOf(project, allLinks, allValueLinks, [...cat1Vals, ...cat2Vals, ...cat3Vals, ...cat4Vals], allProjects);
-  $: hasLinks = cardLinks.length > 0;
+  $: hasLinks = cardLinks.category.length > 0 || cardLinks.project.length > 0;
   $: catLabels = {
     category_1: $settings.category1_label, category_2: $settings.category2_label,
     category_3: $settings.category3_label, category_4: $settings.category4_label,
@@ -183,17 +182,22 @@
     <div class="card-body">
       {#if hasLinks}
         <div class="links-panel">
-          {#each cardLinks as item (`${item.kind}-${item.link.id}`)}
-            {#if item.kind === 'value'}
-              {@const vl = item}
-              <LinkChip label={vl.link.label} url={vl.link.url} catType={vl.catType}
-                title={`${vl.value.label} · ${catLabels[vl.catType]} — on every project with ${vl.value.label}\n${vl.link.url}`}
-                on:edit={() => dispatch('editValueLink', { link: vl.link, project })} />
-            {:else}
-              {@const pl = item.link}
-              <LinkChip label={pl.label} url={pl.url} on:edit={() => dispatch('editLink', pl)} />
-            {/if}
-          {/each}
+          {#if cardLinks.category.length > 0}
+            <div class="links-row">
+              {#each cardLinks.category as vl (vl.link.id)}
+                <LinkChip label={vl.link.label} url={vl.link.url} catType={vl.catType}
+                  title={`${vl.value.label} · ${catLabels[vl.catType]} — on every project with ${vl.value.label}\n${vl.link.url}`}
+                  on:edit={() => dispatch('editValueLink', { link: vl.link, project })} />
+              {/each}
+            </div>
+          {/if}
+          {#if cardLinks.project.length > 0}
+            <div class="links-row">
+              {#each cardLinks.project as pl (pl.id)}
+                <LinkChip label={pl.label} url={pl.url} on:edit={() => dispatch('editLink', pl)} />
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -551,9 +555,16 @@
   }
   .card-body .log-table-wrap { min-width: 0; }
 
-  /* Links panel — full-width row of link cards, wrapping, above the logs table */
+  /* Links panel — above the logs table: a row of category links, then a row
+     of the project's own links; each row full-width, wrapping */
   .links-panel {
     padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .links-row {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;

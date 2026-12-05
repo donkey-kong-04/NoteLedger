@@ -81,29 +81,29 @@ export function valueLinksOf(
   );
 }
 
-export type CardLink =
-  | { kind: 'project'; link: ProjectLink }
-  | ({ kind: 'value' } & CardValueLink);
+export interface CardLinks {
+  /** Links of the project's category values: their own row, shown first. */
+  category: CardValueLink[];
+  /** The project's own links: a second row, below the category links. */
+  project: ProjectLink[];
+}
 
 /**
- * Every link a project card shows — its own links and those of its category
- * values, own or inherited from parent projects — in ONE list sorted by link label only (category links
- * stand out by their color). Equal labels: project link first, then category
- * 1 → 4, then value name.
+ * Every link a project card shows, in two rows: the links of its category
+ * values (own or inherited from parent projects) first, then its own links.
+ * Each row is sorted by link label only; in the category row, equal labels
+ * go category 1 → 4, then by value name.
  */
 export function cardLinksOf(
   project: Project, projectLinks: ProjectLink[], valueLinks: ValueLink[], values: PicklistValue[],
   projects: Project[] = [],
-): CardLink[] {
-  const rank = (c: CardLink) => (c.kind === 'project' ? 0 : CAT_TYPES.indexOf(c.catType) + 1);
-  return [
-    ...projectLinksOf(project, projectLinks).map(link => ({ kind: 'project' as const, link })),
-    ...valueLinksOf(project, valueLinks, values, projects).map(v => ({ kind: 'value' as const, ...v })),
-  ].sort((a, b) =>
+): CardLinks {
+  const category = valueLinksOf(project, valueLinks, values, projects).sort((a, b) =>
     compareLabels(a.link, b.link)
-    || rank(a) - rank(b)
-    || (a.kind === 'value' && b.kind === 'value' ? compareLabels(a.value, b.value) : 0)
+    || CAT_TYPES.indexOf(a.catType) - CAT_TYPES.indexOf(b.catType)
+    || compareLabels(a.value, b.value)
   );
+  return { category, project: projectLinksOf(project, projectLinks) };
 }
 
 /**
