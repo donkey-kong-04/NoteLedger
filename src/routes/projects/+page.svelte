@@ -74,9 +74,9 @@
 
   // ── Filtering ─────────────────────────────────────────────────────────────
   // Matching logs and project visibility are derived stores in $lib/store.
-  // Closed projects are hidden in the
-  // unfiltered view; any filter includes them (with a log filter, only those
-  // with a matching log show up).
+  // Closed projects are hidden in the unfiltered view; any filter includes
+  // them (with a log filter, only those with a matching log show up). Each
+  // card lists its closed logs on the right of its open ones (closedApart).
   $: ({ visible: visibleProjectIds, ancestorOnly: ancestorOnlyProjectIds } = $projectVisibility);
 
   $: topLevelProjects = visProjects.filter(p => p.parent_id == null);
@@ -179,6 +179,7 @@
             {collapseSignal}
             collapseAll={allCollapsed}
             depth={0}
+            closedApart
             {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals}
             on:edit={openEdit}
             on:editProject={openEditProject}

@@ -2,14 +2,13 @@
   import Badge from './Badge.svelte';
   import LinkChip from './LinkChip.svelte';
   import EmailButton from './EmailButton.svelte';
+  import LogTable from './LogTable.svelte';
   import { createEventDispatcher } from 'svelte';
-  import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText, compareLogs, projectPath } from '../types';
-  import { selProject, searchTokens, searchActive, settings, logsHidden, people } from '../store';
+  import { compareLogs, projectPath } from '../types';
+  import { selProject, searchTokens, settings, logsHidden, people, closedSideShown, toggleClosedSide } from '../store';
   import type { Log, Project, PicklistValue, ProjectLink, ValueLink, ProjectMember, Person } from '../types';
-  import { membersWithPeople, peopleByIds } from '../people';
+  import { membersWithPeople } from '../people';
   import { cardLinksOf } from '../links';
-  import { sanitizeHtml } from '../sanitize';
-  import { highlightSegments, highlightHtml } from '../search';
 
   export let project: Project;
   export let subProjects: Project[];
@@ -28,6 +27,11 @@
   // Funnel icon next to the title that sets the project filter, and log
   // search highlighting. Off on the Templates page, which has no filters.
   export let filterable: boolean = true;
+  // Project view: the closed logs go on the right of the open ones, in a side
+  // that is collapsed by default and shown while any filter is active (see
+  // closedSideShown in the store). Off on the Templates page, where closed
+  // logs stay in the same table, after the open ones.
+  export let closedApart: boolean = false;
   export let logTypes: PicklistValue[];
   export let cat1Vals: PicklistValue[];
   export let cat2Vals: PicklistValue[];
@@ -65,6 +69,9 @@
   $: ownLogs = allLogs
     .filter(l => Number(l.project_id) === Number(project.id))
     .sort(compareLogs);
+  $: openLogs = closedApart ? ownLogs.filter(l => !l.is_closed) : ownLogs;
+  $: closedLogs = closedApart ? ownLogs.filter(l => l.is_closed) : [];
+  $: closedShown = $closedSideShown(project.id);
 
   $: ownLogsTotal = allLogsTotal.filter(l => Number(l.project_id) === Number(project.id));
   $: openCount = ownLogsTotal.filter(l => !l.is_closed).length;
@@ -78,19 +85,6 @@
     ...(project.category3_ids ?? []).map(id => ({ val: cat3Vals.find(v => v.id === id), catType: 'category_3' })),
     ...(project.category4_ids ?? []).map(id => ({ val: cat4Vals.find(v => v.id === id), catType: 'category_4' })),
   ].filter(x => x.val) as { val: PicklistValue; catType: string }[];
-
-  function getLogType(log: Log) {
-    return logTypes.find(v => v.id === log.type_id);
-  }
-
-  function getCatBadges(log: Log) {
-    return [
-      ...log.category1_ids.map(id => ({ val: cat1Vals.find(v => v.id === id), type: 'category_1' })),
-      ...log.category2_ids.map(id => ({ val: cat2Vals.find(v => v.id === id), type: 'category_2' })),
-      ...log.category3_ids.map(id => ({ val: cat3Vals.find(v => v.id === id), type: 'category_3' })),
-      ...log.category4_ids.map(id => ({ val: cat4Vals.find(v => v.id === id), type: 'category_4' })),
-    ].filter(x => x.val) as { val: PicklistValue; type: string }[];
-  }
 
   // Links, in two rows: the links of the project's category values (own or
   // inherited from parent projects — a value's links show on every project
@@ -114,19 +108,6 @@
   }
 
   $: tokens = filterable ? $searchTokens : [];
-
-  // Closed points are collapsed by default and all expanded during a search
-  // (a match may sit there). "See more/less" clicks are per-log exceptions;
-  // starting/ending a search clears them.
-  let closedPointsOverride = new Set<number>();
-  $: resetClosedPointsOverride($searchActive);
-  function resetClosedPointsOverride(..._deps: unknown[]) {
-    closedPointsOverride = new Set();
-  }
-  function toggleClosedPoints(id: number) {
-    closedPointsOverride.has(id) ? closedPointsOverride.delete(id) : closedPointsOverride.add(id);
-    closedPointsOverride = closedPointsOverride;
-  }
 </script>
 
 <!-- The node wraps the card and its sub-tree so connector lines can be drawn
@@ -189,8 +170,8 @@
     {/if}
   </div>
 
-  <!-- Body: links first, then the logs table (hidden while folded). Sub-projects
-       are outside, always visible. -->
+  <!-- Body: links first, then the logs (hidden while folded): open ones on the
+       left, closed ones on the right. Sub-projects are outside, always visible. -->
   {#if (hasLinks || hasMembers || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
     <div class="card-body">
       {#if hasLinks}
@@ -231,77 +212,30 @@
       {/if}
 
       {#if showLogs && ownLogs.length > 0}
-        <div class="log-table-wrap">
-          <table class="log-table">
-            <thead>
-              <tr>
-                <th class="col-title">Title</th>
-                <th class="col-deadline">Deadline</th>
-                <th class="col-desc">Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each ownLogs as log (log.id)}
-                {@const dl = log.due_date && !log.is_closed ? deadlineColor(log.due_date) : null}
-                {@const dlText = dl ? contrastText(dl) : 'var(--text-muted)'}
-                {@const badges = getCatBadges(log)}
-                {@const type = getLogType(log)}
-                {@const typeMeta = [type?.label, openSinceLabel(log)].filter(Boolean).join(' · ')}
-                {@const assignees = peopleByIds(log.person_ids ?? [], $people)}
-                <tr
-                  class="log-row"
-                  class:log-closed={log.is_closed}
-                  on:click={() => dispatch('edit', log)}
-                  role="button" tabindex="0"
-                  on:keydown={e => e.key === 'Enter' && dispatch('edit', log)}
-                >
-                  <td class="col-title">
-                    <span class="log-title">{#each highlightSegments(log.title, tokens) as seg}{#if seg.hit}<mark class="search-hit">{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
-                    {#if typeMeta}
-                      <span class="log-type">{typeMeta}</span>
-                    {/if}
-                    {#if assignees.length > 0}
-                      <span class="log-people" title="Assigned to {assignees.map(p => p.name).join(', ')}">
-                        <svg class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                          <circle cx="8" cy="5.5" r="2.75" />
-                          <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" />
-                        </svg>
-                        <span class="log-people-names">{assignees.map(p => p.name).join(', ')}</span>
-                        <EmailButton recipients={assignees} subject={log.title} what="this log" label="" />
-                      </span>
-                    {/if}
-                    {#if badges.length > 0}
-                      <div class="log-badges">
-                        {#each badges as badge}
-                          <Badge label={badge.val.label} catType={badge.type} selected={true} clickable={false} size="sm" />
-                        {/each}
-                      </div>
-                    {/if}
-                  </td>
-                  <td class="col-deadline">
-                    {#if log.due_date}
-                      <span class="deadline-pill" style="background:{dl}; color:{dlText}">{log.due_date}</span>
-                    {/if}
-                  </td>
-                  <td class="col-desc">
-                    {#if log.description}
-                      <div class="log-desc" on:click={handleLinkClick}>{@html highlightHtml(sanitizeHtml(log.description), tokens)}</div>
-                    {/if}
-                    {#if hasRichText(log.closed_description)}
-                      {@const cpOpen = closedPointsOverride.has(log.id) ? !$searchActive : $searchActive}
-                      <div class="closed-points-sep"></div>
-                      <button class="closed-points-more" on:click|stopPropagation={() => toggleClosedPoints(log.id)}>
-                        {cpOpen ? 'See less' : 'See more…'}
-                      </button>
-                      {#if cpOpen}
-                        <div class="log-desc closed-points" on:click={handleLinkClick}>{@html highlightHtml(sanitizeHtml(log.closed_description), tokens)}</div>
-                      {/if}
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+        <div class="logs-area">
+          <div class="logs-side">
+            {#if openLogs.length > 0}
+              <LogTable logs={openLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
+            {:else}
+              <p class="side-empty">{openCount === 0 ? 'No open logs.' : 'No open logs matching the filters.'}</p>
+            {/if}
+          </div>
+          {#if closedLogs.length > 0}
+            {@const label = closedShown ? 'Hide closed logs' : `Show ${closedLogs.length} closed log${closedLogs.length > 1 ? 's' : ''}`}
+            <button class="closed-handle" class:shown={closedShown} on:click={() => toggleClosedSide(project.id)}
+              title={label} aria-label={label} aria-expanded={closedShown}>
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d={closedShown ? 'M2.5 2.5L6 6l-3.5 3.5M6.5 2.5L10 6l-3.5 3.5' : 'M9.5 2.5L6 6l3.5 3.5M5.5 2.5L2 6l3.5 3.5'}/>
+              </svg>
+              <span class="handle-count">{closedLogs.length}</span>
+              <span class="handle-label">closed</span>
+            </button>
+            {#if closedShown}
+              <div class="logs-side">
+                <LogTable logs={closedLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
+              </div>
+            {/if}
+          {/if}
         </div>
       {/if}
     </div>
@@ -326,7 +260,7 @@
         {visibleProjectIds} {ancestorOnlyProjectIds}
         {collapseSignal} {collapseAll}
         depth={depth + 1}
-        {filterable}
+        {filterable} {closedApart}
         {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals}
         on:edit
         on:editProject
@@ -489,98 +423,40 @@
   }
   .type-option:hover { background: rgba(255,255,255,0.15); }
 
-  /* Log table */
-  .log-table-wrap {
+  /* Logs: the open logs table on the left; on the Project view, the closed
+     logs table on the right (half each), behind the "closed" handle between
+     them — at the right edge while collapsed. Nothing here may clip, so the
+     tables' rounded corners work. */
+  .logs-area {
+    display: flex; gap: 8px;
     padding: 8px 10px;
     box-sizing: border-box;
+    min-width: 0;
+  }
+  .logs-side { flex: 1 1 0; min-width: 0; }
+  .side-empty {
+    font-size: 12px; color: var(--text-muted);
+    margin: 0; padding: 6px 0;
   }
 
-  .log-table {
-    width: 100%; border-collapse: collapse; table-layout: fixed;
+  .closed-handle {
+    flex: 0 0 auto;
+    width: 24px; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 7px 0;
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 6px;
-    overflow: hidden; /* works because log-table-wrap has no overflow:hidden */
-  }
-  .log-table thead th {
-    padding: 5px 8px;
-    text-align: left;
-    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
     color: var(--text-muted);
-    background: var(--surface-3);
-    border-bottom: 1px solid var(--border);
-  }
-  .log-table thead th + th { border-left: 1px solid var(--border); }
-
-  .log-row {
-    cursor: pointer;
-    transition: background 0.1s;
-  }
-  /* Open = plain surface, open:hover = accent tint, closed = grey (darker
-     grey on hover). Hover must never be grey, or it reads as "closed". */
-  .log-row:hover td { background: var(--row-hover, var(--surface-2)); }
-  .log-row.log-closed td { background: var(--surface-3); opacity: 0.6; }
-  .log-row.log-closed:hover td { background: var(--surface-hover); }
-
-  .log-row td {
-    padding: 6px 8px;
-    vertical-align: top;
-    border-bottom: 1px solid var(--border);
-    border-right: 1px solid var(--border);
-    font-size: 13px;
-  }
-  .log-row td:last-child { border-right: none; }
-  .log-row:last-child td { border-bottom: none; }
-
-  .col-title { width: 30%; }
-  .col-deadline { width: 110px; }
-  .col-desc { }
-
-  .log-title { display: block; font-weight: 600; color: var(--text); font-size: 13px; line-height: 1.3; }
-  .log-type { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
-  .log-badges { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
-
-  .deadline-pill {
-    display: inline-block;
-    font-size: 11px; font-weight: 600;
-    border-radius: 6px; padding: 2px 8px; white-space: nowrap;
-  }
-
-  .log-desc {
-    font-size: 12px; color: var(--text-muted); line-height: 1.5;
-  }
-  .log-desc :global(*) { margin: 0; }
-  .log-desc :global(ul), .log-desc :global(ol) { padding-left: 16px; }
-  .log-desc :global(table) { border-collapse: collapse; margin: 3px 0; }
-  .log-desc :global(th), .log-desc :global(td) {
-    border: 1px solid var(--border);
-    padding: 2px 6px;
-    text-align: left;
-    vertical-align: top;
-  }
-  .log-desc :global(th) { font-weight: 600; }
-  /* Links follow the theme; !important beats the inline dark blue that links
-     pasted from Outlook/Teams often carry, unreadable in dark mode. */
-  .log-desc :global(a) { color: var(--link) !important; }
-  .log-desc :global(img) { max-width: 100%; height: auto; }
-
-  .closed-points-sep {
-    border-top: 1px solid var(--border);
-    margin-top: 6px;
-  }
-  .closed-points-more {
-    display: block;
-    font-size: 11px; font-style: italic;
-    color: var(--text-muted);
-    background: none; border: none;
-    padding: 0; margin-top: 4px;
     cursor: pointer; font-family: inherit;
-    transition: color 0.1s;
+    transition: color 0.15s, border-color 0.15s;
   }
-  .closed-points-more:hover { color: var(--text); text-decoration: underline; }
-  .log-desc.closed-points {
-    margin-top: 3px; padding-left: 8px;
-    border-left: 2px solid var(--border);
-    opacity: 0.85;
+  .closed-handle:hover { color: var(--text); border-color: var(--accent-muted); }
+  .handle-count { font-size: 11px; font-weight: 700; line-height: 1; }
+  .handle-label {
+    writing-mode: vertical-rl;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+    white-space: nowrap;
   }
 
   .empty {
@@ -593,7 +469,6 @@
     display: flex;
     flex-direction: column;
   }
-  .card-body .log-table-wrap { min-width: 0; }
 
   /* Links panel — above the logs table: a row of category links, then a row
      of the project's own links; each row full-width, wrapping */
@@ -610,7 +485,7 @@
     gap: 4px;
     min-width: 0;
   }
-  .links-panel + .log-table-wrap { padding-top: 0; }
+  .links-panel + .logs-area { padding-top: 0; }
 
   /* People row — under the links, above the logs: who is on the project, each
      with the position they had when added. */
@@ -621,7 +496,7 @@
     min-width: 0;
   }
   .links-panel + .people-panel { padding-top: 0; }
-  .people-panel + .log-table-wrap { padding-top: 0; }
+  .people-panel + .logs-area { padding-top: 0; }
   .people-icon { width: 14px; height: 14px; color: var(--text-muted); flex-shrink: 0; margin-right: 2px; }
   .person-chip {
     display: inline-flex; align-items: baseline; gap: 5px;
@@ -634,12 +509,4 @@
   }
   .person-name { font-weight: 600; }
   .person-pos { font-size: 11px; color: var(--text-muted); }
-
-  .log-people {
-    display: flex; align-items: center; gap: 4px;
-    margin-top: 3px;
-    font-size: 11px; color: var(--text-muted);
-  }
-  .log-people-icon { width: 12px; height: 12px; flex-shrink: 0; }
-  .log-people-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 </style>

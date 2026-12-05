@@ -1,4 +1,5 @@
 import { writable, derived } from 'svelte/store';
+import type { Writable } from 'svelte/store';
 import { parseSearchTokens, logMatchesSearch } from './search';
 import { logMatchesSlot, computeVisibility } from './filters';
 import { invoke } from '@tauri-apps/api/core';
@@ -83,6 +84,35 @@ export const projectVisibility = derived(
   [liveProjects, matchingLogs, selProject, filtersActive, noLogFilter],
   ([ps, ls, sel, active, noLog]) => computeVisibility(ps, ls, sel, active, noLog)
 );
+
+// Adds the id to the set, or removes it if it was there.
+function toggleId(store: Writable<Set<number>>, id: number) {
+  store.update(s => {
+    const next = new Set(s);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+}
+
+// Project view: each project card lists its closed logs on the right of its
+// open ones, in a side that is collapsed by default and shown on every card
+// while any filter is active. These are the cards whose closed side was opened
+// or closed by hand; starting or ending filtering forgets them. Never saved.
+export const closedSidesFlipped = writable<Set<number>>(new Set());
+filtersActive.subscribe(() => closedSidesFlipped.set(new Set()));
+export const toggleClosedSide = (projectId: number) => toggleId(closedSidesFlipped, projectId);
+// Whether a project card shows its closed logs side.
+export const closedSideShown = derived(
+  [closedSidesFlipped, filtersActive],
+  ([flipped, active]) => (projectId: number) => flipped.has(projectId) !== active
+);
+
+// Logs whose Closed Points were opened or closed by hand (See more / See
+// less). They are collapsed by default and all expanded during a log search;
+// starting or ending a search forgets these.
+export const closedPointsFlipped = writable<Set<number>>(new Set());
+searchActive.subscribe(() => closedPointsFlipped.set(new Set()));
+export const toggleClosedPoints = (logId: number) => toggleId(closedPointsFlipped, logId);
 
 // Resets every filter (the "Clear all" button, revealing new items).
 export function clearFilters() {
