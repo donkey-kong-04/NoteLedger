@@ -7,6 +7,9 @@
   import Badge from '$lib/components/Badge.svelte';
   import LinkChip from '$lib/components/LinkChip.svelte';
   import LinkEditor from '$lib/components/LinkEditor.svelte';
+  import { currentPlatform, emailAppOptions, loadEmailApp, openEmailDraft, saveEmailApp } from '$lib/emailApp';
+  import type { EmailAppId } from '$lib/emailApp';
+  import { mailtoSeparator, mailtoUrl } from '$lib/people';
 
   // Local copies for editing
   let cat1Label = $settings.category1_label;
@@ -24,12 +27,38 @@
 
   const SECTIONS = [
     { id: 'appearance', label: 'Appearance' },
+    { id: 'email', label: 'Email' },
     { id: 'categories', label: 'Category Labels' },
     { id: 'catlinks', label: 'Category Links' },
     { id: 'logtypes', label: 'Log Types' },
     { id: 'projects', label: 'Projects' },
   ] as const;
   let activeSection: typeof SECTIONS[number]['id'] = 'appearance';
+
+  // Email app: which app opens the Email buttons' drafts — saved on this
+  // computer only (see $lib/emailApp).
+  const platform = currentPlatform();
+  const emailApps = emailAppOptions(platform);
+  let emailApp: EmailAppId = loadEmailApp(platform);
+  $: emailAppInfo = emailApps.find(a => a.id === emailApp);
+  let emailTest: { busy: boolean; opened: string; error: string } = { busy: false, opened: '', error: '' };
+
+  function changeEmailApp() {
+    saveEmailApp(emailApp);
+    emailTest = { busy: false, opened: '', error: '' };
+  }
+
+  /** Open an empty draft in the chosen app, to check it works. */
+  async function testEmailApp() {
+    const app = emailApp;
+    emailTest = { busy: true, opened: '', error: '' };
+    try {
+      await openEmailDraft(mailtoUrl([], 'Note Ledger — test draft', mailtoSeparator(platform)), app);
+      emailTest = { busy: false, opened: emailApps.find(a => a.id === app)?.label ?? '', error: '' };
+    } catch (e) {
+      emailTest = { busy: false, opened: '', error: String(e) };
+    }
+  }
 
   $: logTypes = $picklists.filter(v => v.picklist_type === 'log_type');
   // How many logs (open, closed and template) use each log type
@@ -253,6 +282,38 @@
               {/each}
             </select>
           </div>
+        </div>
+      {/if}
+
+      {#if activeSection === 'email'}
+        <div class="content-section">
+          <h3 class="content-title">Email</h3>
+          <p class="content-hint">The Email buttons on projects and logs open a new draft addressed to their people. Nothing is sent: you write and send it yourself. This choice is saved on this computer only.</p>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Email app</span>
+              <span class="setting-desc">{emailAppInfo?.description ?? ''}</span>
+            </div>
+            <select class="density-select" bind:value={emailApp} on:change={changeEmailApp}>
+              {#each emailApps as app}
+                <option value={app.id}>{app.label}</option>
+              {/each}
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Test</span>
+              <span class="setting-desc">Opens an empty draft in the app above, to check it works. Close it without sending.</span>
+            </div>
+            <button class="row-btn" on:click={testEmailApp} disabled={emailTest.busy}>{emailTest.busy ? 'Opening…' : 'Open a test draft'}</button>
+          </div>
+          {#if emailTest.error}
+            <p class="delete-error" role="alert">{emailTest.error}</p>
+          {:else if emailTest.opened}
+            <p class="email-test-ok">Opened in {emailTest.opened}. If you don't see the draft, look behind this window.</p>
+          {/if}
         </div>
       {/if}
 
@@ -573,6 +634,7 @@
     outline: none; cursor: pointer;
   }
   .density-select:focus { border-color: var(--accent); }
+  .email-test-ok { margin: 0; font-size: 12px; color: var(--text-muted); }
 
   /* Category labels */
   .label-grid { display: flex; flex-direction: column; gap: 10px; }

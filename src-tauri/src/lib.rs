@@ -1,4 +1,5 @@
 mod db;
+mod email_draft;
 mod models;
 
 use std::sync::Mutex;
@@ -254,6 +255,15 @@ async fn show_main_window(window: WebviewWindow) -> Result<(), String> {
     window.set_focus().map_err(|e| e.to_string())
 }
 
+/// Open a new email draft for the `mailto:` link `url` in the email app chosen
+/// in Settings → Email (`app`). Nothing is sent. See `email_draft`.
+#[tauri::command]
+async fn open_email_draft(app: String, url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || email_draft::open(&app, &url))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit Note Ledger", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&quit])?;
@@ -338,6 +348,7 @@ pub fn run() {
             get_people, create_person, update_person, delete_person,
             get_logs, create_log, update_log, delete_log,
             show_main_window,
+            open_email_draft,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

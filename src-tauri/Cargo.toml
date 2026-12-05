@@ -1,6 +1,6 @@
 [package]
 name = "note-ledger-tauri"
-version = "1.0.20"
+version = "1.0.21"
 description = "Note Ledger — personal log and activity tracker"
 authors = ["Martin Chalot"]
 edition = "2021"
@@ -26,4 +26,18 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs-next = "2"
 tauri-plugin-single-instance = "2"
+
+# Email drafts on Windows (src/email_draft/windows_launch.rs): launching new or
+# classic Outlook directly. Same version as Tauri's own.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "ApplicationModel",
+  "ApplicationModel_Core",
+  "Foundation_Collections",
+  "Management_Deployment",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 

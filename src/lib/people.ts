@@ -48,9 +48,9 @@ export function membersWithPeople(members: ProjectMember[], all: Person[]): Memb
 }
 
 // ── Email drafts ──────────────────────────────────────────────────────────────
-// The Email buttons open a `mailto:` link: the default mail app (new Outlook
-// when it is the default for email links) opens a NEW DRAFT with the people's
-// addresses and a subject. Nothing is sent — the user writes and sends it.
+// The Email buttons build a `mailto:` link that the email app chosen in
+// Settings → Email opens as a NEW DRAFT with the people's addresses and a
+// subject (see emailApp.ts). Nothing is sent — the user writes and sends it.
 
 /** The people's email addresses, trimmed, without blanks or duplicates (case-insensitive). */
 export function emailsOf(people: Person[]): string[] {
