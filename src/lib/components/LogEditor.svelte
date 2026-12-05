@@ -2,9 +2,12 @@
   import { createEventDispatcher, tick } from 'svelte';
   import Badge from './Badge.svelte';
   import RichTextEditor from './RichTextEditor.svelte';
+  import PersonPicker from './PersonPicker.svelte';
+  import EmailButton from './EmailButton.svelte';
   import type { Log, PicklistValue, Project } from '../types';
   import { CAT_COLORS, sortedProjectOptions } from '../types';
-  import { createLog, updateLog, deleteLog, createPicklistValue, picklists, logsHidden } from '../store';
+  import { createLog, updateLog, deleteLog, createPicklistValue, picklists, logsHidden, people } from '../store';
+  import { peopleByIds } from '../people';
   import { addWeeks, nextWeekday } from '../calendar';
 
   export let log: Log | null = null;
@@ -40,6 +43,7 @@
     category2_ids: log?.category2_ids ? [...log.category2_ids] : [],
     category3_ids: log?.category3_ids ? [...log.category3_ids] : [],
     category4_ids: log?.category4_ids ? [...log.category4_ids] : [],
+    person_ids: log?.person_ids ? [...log.person_ids] : [],
   };
 
   // New logs start due today; existing logs keep their date (or stay empty
@@ -80,6 +84,15 @@
     { label: '+1 wk',     title: `1 week after ${baseLabel}`,        value: addWeeks(dateBase, 1) },
     { label: '+2 wk',     title: `2 weeks after ${baseLabel}`,       value: addWeeks(dateBase, 2) },
   ];
+
+  // ── Assigned to ────────────────────────────────────────────────────────
+  $: assignees = peopleByIds(draft.person_ids, $people);
+  function assign(id: number) {
+    if (!draft.person_ids.includes(id)) draft = { ...draft, person_ids: [...draft.person_ids, id] };
+  }
+  function unassign(id: number) {
+    draft = { ...draft, person_ids: draft.person_ids.filter(x => x !== id) };
+  }
 
   function toggleCat(slot: 1|2|3|4, id: number) {
     const key = `category${slot}_ids` as const;
@@ -228,6 +241,30 @@ if (isNew) {
           <option value={String(p.id)}>{p.label}</option>
         {/each}
       </select>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label for="log-assign">Assigned to</label>
+        {#if assignees.length > 0}
+          <EmailButton recipients={assignees} subject={draft.title} what="this log" />
+        {/if}
+      </div>
+      {#if assignees.length > 0}
+        <div class="assignees">
+          {#each assignees as p (p.id)}
+            <span class="assignee" title={[p.name, p.position, p.email].filter(Boolean).join(' · ')}>
+              <span class="assignee-name">{p.name}</span>
+              {#if p.position}<span class="assignee-pos">{p.position}</span>{/if}
+              <button type="button" class="assignee-x" on:click={() => unassign(p.id)}
+                title="Unassign {p.name}" aria-label="Unassign {p.name}">×</button>
+            </span>
+          {/each}
+        </div>
+      {/if}
+      <PersonPicker id="log-assign" pickedIds={draft.person_ids}
+        placeholder={assignees.length ? 'Assign someone else…' : 'Assign to someone…'}
+        on:pick={e => assign(e.detail.id)} />
     </div>
 
     <div class="section-title">Categories</div>
@@ -401,6 +438,26 @@ if (isNew) {
     color: var(--accent);
     font-weight: 600;
   }
+
+  .label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+  .assignees { display: flex; flex-wrap: wrap; gap: 5px; }
+  .assignee {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 4px 2px 10px;
+    font-size: 12px; color: var(--text);
+  }
+  .assignee-name { font-weight: 600; }
+  .assignee-pos { color: var(--text-muted); }
+  .assignee-x {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: none; background: none; cursor: pointer;
+    color: var(--text-muted); font-size: 14px; line-height: 1; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .assignee-x:hover { background: rgba(239,68,68,0.12); color: #ef4444; }
 
   .toggle-row {
     display: flex; align-items: center; gap: 8px;

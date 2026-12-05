@@ -1,6 +1,6 @@
 use chrono::{Duration, Local, NaiveDate};
 use rusqlite::{Connection, Result, params, OptionalExtension};
-use crate::models::project::Project;
+use crate::models::project::{Project, ProjectMember};
 
 // The four category junction tables for projects. Names are compile-time
 // constants (never user input), so interpolating them into SQL is safe.
@@ -27,6 +27,52 @@ fn save_categories(conn: &Connection, table: &str, project_id: i64, ids: &[i64])
     Ok(())
 }
 
+fn load_members(conn: &Connection, project_id: i64) -> Result<Vec<ProjectMember>> {
+    let mut stmt = conn.prepare(
+        "SELECT person_id, position, added_date FROM project_people WHERE project_id = ?1 ORDER BY rowid"
+    )?;
+    let members: Result<Vec<ProjectMember>> = stmt.query_map(params![project_id], |r| {
+        Ok(ProjectMember { person_id: r.get(0)?, position: r.get(1)?, added_date: r.get(2)? })
+    })?.collect();
+    members
+}
+
+/// Makes `members` the project's people. Only their `person_id`s count: a
+/// person new to the project is added with their position as it is right now
+/// (a snapshot) and today's date; people already on it keep the position and
+/// date they were added with; people no longer listed are removed.
+fn save_members(conn: &Connection, project_id: i64, members: &[ProjectMember]) -> Result<()> {
+    let mut wanted: Vec<i64> = Vec::new();
+    for m in members {
+        if !wanted.contains(&m.person_id) { wanted.push(m.person_id); }
+    }
+    let current: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT person_id FROM project_people WHERE project_id = ?1")?;
+        let ids: Result<Vec<i64>> = stmt.query_map(params![project_id], |r| r.get(0))?.collect();
+        ids?
+    };
+    for pid in current.iter().filter(|pid| !wanted.contains(pid)) {
+        conn.execute(
+            "DELETE FROM project_people WHERE project_id = ?1 AND person_id = ?2",
+            params![project_id, pid],
+        )?;
+    }
+    let today = Local::now().date_naive().to_string();
+    for pid in wanted.iter().filter(|pid| !current.contains(pid)) {
+        let added = conn.execute(
+            "INSERT INTO project_people (project_id, person_id, position, added_date)
+             SELECT ?1, id, position, ?3 FROM people WHERE id = ?2",
+            params![project_id, pid, today],
+        )?;
+        if added == 0 {
+            return Err(rusqlite::Error::InvalidParameterName(
+                format!("Unknown person (id {}).", pid)
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn load_project(conn: &Connection, id: i64, title: String, description: String, parent_id: Option<i64>, is_closed: bool, is_template: bool, date: String, start_date: Option<String>, end_date: Option<String>) -> Result<Project> {
     Ok(Project {
         id,
@@ -42,6 +88,7 @@ fn load_project(conn: &Connection, id: i64, title: String, description: String, 
         category2_ids: load_category_ids(conn, "project_category_2", id)?,
         category3_ids: load_category_ids(conn, "project_category_3", id)?,
         category4_ids: load_category_ids(conn, "project_category_4", id)?,
+        members: load_members(conn, id)?,
     })
 }
 
@@ -81,6 +128,7 @@ pub fn insert(conn: &Connection, project: &Project) -> Result<i64> {
     for (table, ids) in CAT_TABLES.iter().zip(project_cat_ids(project)) {
         save_categories(&tx, table, id, ids)?;
     }
+    save_members(&tx, id, &project.members)?;
     tx.commit()?;
     Ok(id)
 }
@@ -107,6 +155,7 @@ pub fn update(conn: &Connection, project: &Project) -> Result<()> {
     for (table, ids) in CAT_TABLES.iter().zip(project_cat_ids(project)) {
         save_categories(&tx, table, project.id, ids)?;
     }
+    save_members(&tx, project.id, &project.members)?;
     tx.commit()?;
     Ok(())
 }
@@ -132,14 +181,15 @@ pub fn delete(conn: &Connection, id: i64) -> Result<()> {
         ));
     }
 
-    // project_category_* and project_links rows cascade on delete (schema v4/v9).
+    // project_category_*, project_links and project_people rows cascade on
+    // delete (schema v4/v9/v15).
     conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
     Ok(())
 }
 
 /// Deep-copies a project tree: the project itself (with `new_title`), its
-/// categories, links, logs (with their categories), and all sub-projects
-/// recursively. The copies are fully independent of the source and are never
+/// categories, links, people, logs (with their categories and assignees), and
+/// all sub-projects recursively. The copies are fully independent of the source and are never
 /// templates.
 ///
 /// Dates are re-anchored to today:
@@ -248,6 +298,16 @@ fn clone_node(conn: &Connection, src_id: i64, new_parent: Option<i64>, title_ove
         params![new_id, src_id],
     )?;
 
+    // The copy is a new project: its people are added today, each with the
+    // position they have now (not the one kept on the source project).
+    conn.execute(
+        "INSERT INTO project_people (project_id, person_id, position, added_date)
+         SELECT ?1, pp.person_id, p.position, ?3
+         FROM project_people pp JOIN people p ON p.id = pp.person_id
+         WHERE pp.project_id = ?2 ORDER BY pp.rowid",
+        params![new_id, src_id, today.to_string()],
+    )?;
+
     let log_rows: Vec<(i64, Option<String>)> = {
         let mut stmt = conn.prepare("SELECT id, due_date FROM logs WHERE project_id = ?1")?;
         let rows: Result<Vec<(i64, Option<String>)>> = stmt.query_map(params![src_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
@@ -265,6 +325,10 @@ fn clone_node(conn: &Connection, src_id: i64, new_parent: Option<i64>, title_ove
             let sql = format!("INSERT INTO {t} (log_id, value_id) SELECT ?1, value_id FROM {t} WHERE log_id = ?2", t = table);
             conn.execute(&sql, params![new_log_id, lid])?;
         }
+        conn.execute(
+            "INSERT INTO log_people (log_id, person_id) SELECT ?1, person_id FROM log_people WHERE log_id = ?2",
+            params![new_log_id, lid],
+        )?;
     }
 
     let child_ids: Vec<i64> = {

@@ -15,6 +15,8 @@ Logs can be grouped inside **Projects**. A project can be nested inside another 
 
 **Category values can carry links** (e.g. a client's SharePoint, an application's wiki): a value's links show on the card of every project that has the value — itself or through a parent project, so a value set on a top project shows its links on every sub-project too (since 1.0.17) — highlighted in the category color — defined once, visible on every project concerned (see [`category_value_links`](#table-category_value_links)).
 
+**People** (since 1.0.20): a personal list of the people you work with — name, email, position (see [People Page](#people-page)). They can be **added to projects** — a project **keeps the position each person had when added**, so a later change of position doesn't rewrite the past — and **logs can be assigned to one or more people**. **Nobody is ever notified of anything**: it's just for you. **Email** buttons on projects and logs open a new draft in your mail app addressed to those people, without sending anything (see [Email buttons](#email-buttons-mail-drafts)).
+
 # Development instruction
 The application is developed using:
 * **Rust** + **Tauri v2** for the backend and desktop shell
@@ -37,14 +39,14 @@ The application is developed using:
 
 ## Testing & CI
 - **Rust:** `cd src-tauri && cargo test --lib` — in-memory SQLite tests covering migrations and repository data-integrity rules (`src-tauri/src/db/tests.rs`).
-- **Frontend:** `npm test` (vitest) — pure filter/visibility logic extracted to `src/lib/filters.ts` (`src/lib/filters.test.ts`), log search in `src/lib/search.ts` (`search.test.ts`), Calendar view date helpers in `src/lib/calendar.ts` (`calendar.test.ts`) and which links a project card shows, in what order, in `src/lib/links.ts` (`links.test.ts`).
+- **Frontend:** `npm test` (vitest) — pure filter/visibility logic extracted to `src/lib/filters.ts` (`src/lib/filters.test.ts`), log search in `src/lib/search.ts` (`search.test.ts`), Calendar view date helpers in `src/lib/calendar.ts` (`calendar.test.ts`) and which links a project card shows, in what order, in `src/lib/links.ts` (`links.test.ts`) and the people helpers (sorting, search, the Email buttons' `mailto:` links) in `src/lib/people.ts` (`people.test.ts`).
 - **Type-check:** `npm run check` (svelte-check) must report 0 errors.
 - CI (`.github/workflows/build.yml`) runs all three in `frontend`/`rust` jobs that must pass before the `build` matrix job produces the installer artifact: **Windows only, NSIS `.exe` only** (since 1.0.5 — `--bundles nsis`; until 1.0.4 it also built the Windows `.msi`, a macOS `.dmg` and Linux deb/AppImage). The artifact is `NoteLedger-windows-latest`. `tauri.conf.json` keeps `"targets": "all"`, so a local `npm run tauri build` still produces the platform's usual bundles (e.g. the macOS `.dmg`). To build other platforms in CI again, add entries to the `build` matrix (see the comment there).
 
 # Data Model
 
 ### DB Migration versioning
-Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **14** (tracked by `schema::LATEST_VERSION`).
+Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **15** (tracked by `schema::LATEST_VERSION`; v15 added the people tables, since 1.0.20).
 
 Before any pending migration runs, `db::open` copies the existing database file to `note_ledger.db.backup-v{N}-{timestamp}` (same folder as the DB) and **verifies** the copy (size match + backup opens as SQLite at the expected schema version). If the WAL flush, copy, or verification fails, **the app refuses to start and the migration does not run** — the database is left untouched, and a `STARTUP-ERROR.txt` explaining the reason is written next to the DB (a bundled app has no console). Skipped for a brand-new database or one already at the latest version.
 
@@ -166,6 +168,47 @@ Junction tables for many-to-many category assignments on logs.
 
 Each log can have **multiple values** assigned per category slot.
 
+### Table: `people`
+The people you work with (migration v15, since 1.0.20) — a list just for you: nobody is ever notified of anything.
+
+| Field | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| id | INTEGER | No | autoincrement | Primary key |
+| name | TEXT | No | — | Name — required (also server-side: *"A person needs a name."*), stored trimmed |
+| email | TEXT | No | '' | Email address (optional; used by the [Email buttons](#email-buttons-mail-drafts)) |
+| position | TEXT | No | '' | Their **current** position (optional) |
+
+#### Notes
+- Listed A-Z by name, case-insensitive (`people_repo::list_all`). Commands: `get_people`, `create_person`, `update_person`, `delete_person` (`src-tauri/src/db/people_repo.rs`).
+- Changing someone's position **doesn't change the projects they're already on** — each keeps the position recorded in `project_people` (see below). Logs have no such snapshot.
+
+### Table: `project_people`
+The people on a project, each with the **position they had when added** (v15).
+
+| Field | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| project_id | INTEGER | No | — | FK → projects.id (ON DELETE CASCADE) |
+| person_id | INTEGER | No | — | FK → people.id — **no** cascade: a person on a project can't be deleted |
+| position | TEXT | No | '' | **Snapshot** of the person's position on the day they were added to the project |
+| added_date | TEXT | No | — | The day they were added (ISO 8601, local date) |
+
+Primary key `(project_id, person_id)`; index on `person_id`.
+
+#### Notes
+- Saved with the project: `members` on the `Project` model, written by `project_repo::save_members` in the same transaction as the project insert/update. **The server takes the snapshot**: a newly added person gets their current position from `people` and today's date (`INSERT … SELECT`); people already on the project keep their row untouched — a position or date sent by the UI is ignored. People no longer listed are removed. An unknown person id rejects the whole save (*"Unknown person (id N)."*).
+- Removing someone, saving, and adding them back later takes a **fresh** snapshot (their position then, that day). Removing and re-adding them in the Project Editor **before saving** keeps their old one.
+- Shown in the order they were added (rowid).
+
+### Table: `log_people`
+The people a log is assigned to (v15) — any number of them.
+
+| Field | Type | Description |
+|---|---|---|
+| log_id | INTEGER | FK → logs.id (ON DELETE CASCADE) |
+| person_id | INTEGER | FK → people.id — **no** cascade |
+
+Primary key `(log_id, person_id)`; index on `person_id`. Saved with the log (`person_ids` on the `Log` model; `log_repo::sync_people` replaces the set on every save). No snapshot: a log shows each person's current position.
+
 ### Deletion rules (history preservation)
 
 To keep the record intact, the structural entities are protected from deletion server-side; only logs are freely deletable. Closing (`is_closed`) is the non-destructive alternative for logs and projects.
@@ -176,14 +219,17 @@ To keep the record intact, the structural entities are protected from deletion s
 | Project | it has no sub-projects **and** no logs | it has sub-projects, or it still contains logs |
 | Log type | no log uses it | any log is of that type — use **Replace by…** instead (moves its logs to another type, then deletes it) |
 | Category value | no log **and** no project uses it, **and** it has no links | any log or project has it assigned, or it still has links (delete them first in Settings → Category Links) |
+| Person | they're on no project (templates included) **and** assigned to no log, open or closed | they're on a project or assigned to a log — the error says how many (e.g. *"This person is on 1 project and assigned to 2 logs and cannot be deleted. Remove them from those first."*); remove them in the Project Editor / Log Editor first |
 
-All blocks are enforced in the repository layer and surfaced as inline error text in the relevant editor (Project Editor / Settings page).
+Deleting a project (once it has no logs or sub-projects) or a log removes its people links with it (cascade).
+
+All blocks are enforced in the repository layer and surfaced as inline error text in the relevant editor (Project Editor / Settings page / Person Editor). Since 1.0.20 the message is shown on its own: it used to start with rusqlite's *"Invalid parameter name:"*, which the repositories' error type adds — the commands now pass their errors through `ui_error()` in `lib.rs`, which drops it.
 
 ## User Interface
 
 ### Layout Overview
 
-The app has a global **navigation bar** at the very top (shared by every page via the layout): a "Note Ledger" text wordmark sits at the left edge (bold, theme text color — dark in light mode, light in dark mode; no icon), followed by the **app version** in smaller muted text (e.g. "Note Ledger 0.4.5") — read at build time from `package.json` via a Vite JSON import in `+layout.svelte`, so it updates automatically with every version bump. A centered segmented tab control (`NavTabs.svelte`) switches between the views — **Calendar view | Project view | Templates | Settings** (a flat "Table view" page of all logs existed until it was removed in 1.0.0 as redundant with the project cards' log tables). The active tab is highlighted as a solid accent-colored pill with white text; the strip background is a darker surface shade for contrast. New pages are added by appending to the `tabs` array in `NavTabs.svelte`.
+The app has a global **navigation bar** at the very top (shared by every page via the layout): a "Note Ledger" text wordmark sits at the left edge (bold, theme text color — dark in light mode, light in dark mode; no icon), followed by the **app version** in smaller muted text (e.g. "Note Ledger 0.4.5") — read at build time from `package.json` via a Vite JSON import in `+layout.svelte`, so it updates automatically with every version bump. A centered segmented tab control (`NavTabs.svelte`) switches between the views — **Calendar view | Project view | Templates | People | Settings** (People since 1.0.20; a flat "Table view" page of all logs existed until it was removed in 1.0.0 as redundant with the project cards' log tables). The active tab is highlighted as a solid accent-colored pill with white text; the strip background is a darker surface shade for contrast. New pages are added by appending to the `tabs` array in `NavTabs.svelte`.
 
 The app opens on the **Calendar view** (the `/` route, the default view since 1.0.0 — see [Calendar View Page](#calendar-view-page)). The **Project view** (the `/projects` route — historically "homepage", and the `/` route before 1.0.0) is divided into three zones:
 
@@ -298,9 +344,10 @@ Projects are displayed as a vertical tree list (not a grid). Each level of nesti
 
 Each **project card** contains:
 - **Header row**: fold chevron (hides/shows the card's logs) | project title (clickable → opens Project Editor) | **filter icon** (small funnel — sets the project filter to this project, same as picking it in the project lookup; clicking it again on the filtered project clears the filter; shown in accent color while active; hidden on the Templates page via `filterable={false}`) | assigned category badges (inline, wrapping) | "Closed" pill (if closed) | open/total log count badge | **＋ Sub-project** button | **＋ Link** button | **+** button
-- **Body** (shown when the project has logs or links): no tabs — links and logs are shown together, **links always first**, then the logs table. Each section only appears when it has content (no empty-state placeholders). Sub-projects render below the card.
+- **Body** (shown when the project has logs, links or people): no tabs — links and logs are shown together, **links always first**, then the project's **people**, then the logs table. Each section only appears when it has content (no empty-state placeholders). Sub-projects render below the card.
   - **Links**: Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs table: the **project's own links** (accent-colored text) and, since 1.0.11, the **links of the project's category values** ([`category_value_links`](#table-category_value_links)), **highlighted in their category color** — tinted background, solid colored left bar, plain text, so they never look like project links (no category color matches the indigo accent); hovering one shows its value and category. The two kinds sit on **two separate rows** (since 1.0.19; before, they were mixed in one list): **category links first, on their own row**, then the **project's own links on the row below** — each row wraps on its own and only appears when it has links. Each row is ordered **alphabetically by link label only** (case-insensitive, natural number order — e.g. "ABC", "ARB folder", "Doc 2", "Doc 10"); in the category row that's whatever their category, and on identical labels category 1 → 4 comes first, then value name. The values assigned to the project itself (the badges in its header) **and those it inherits from its parent projects, at any depth**, count — so a category set only on the top project shows its links on every sub-project (since 1.0.17; before, inherited values added no links). A value carried by several levels shows its links once. Values that only its logs carry add no links to its card. Clicking a card opens the URL in the system default browser. Each card's ✎ button opens the Link Editor to edit or delete it — for a category value link, the change applies on every project that has the value. Link cards are `LinkChip.svelte`; which links show and their order come from `src/lib/links.ts` (unit-tested).
-  - **Logs table**: bordered table with columns **Title**, **Deadline**, **Description** — sorted: open logs with due date ASC, then open logs without due date, then closed logs with due date **DESC** (most recent deadline first), then closed logs without due date. Order comes from `compareLogs()` in `types.ts`. Closed log rows are greyed out (grey background, 60% opacity; a darker grey on hover; their deadline is plain muted text, no colored pill). Hovering an **open** row tints it with the accent color (`--row-hover`, never grey) so it can't be mistaken for a closed row. Descriptions are always fully visible (no hover needed). The **Title** cell shows the log title, then a muted meta line below it reading `{log type} · Open since {N} days` (open logs only — "Open since today" / "1 day" / "N days", computed from the log's creation/start date; closed logs show just the log type), then any category badges. **Clicking anywhere on a log row opens the Log Editor** — with one exception: clicking a link inside the description opens that link in the browser instead.
+  - **People** (since 1.0.20): when the project has people ([`project_people`](#table-project_people)), a row below the links: a person icon, one chip per person — their name and the **position they had when added to the project** (the snapshot, not today's) — in the order they were added, then an **Email** button opening a draft to all of them, with the **project path** as subject (e.g. "Client X › Phase 1"; see [Email buttons](#email-buttons-mail-drafts)). Hovering a chip shows since when they're on the project, their position today when it has changed, and their email. People are added and removed in the Project Editor. Sub-projects don't inherit them: each project has its own people.
+  - **Logs table**: bordered table with columns **Title**, **Deadline**, **Description** — sorted: open logs with due date ASC, then open logs without due date, then closed logs with due date **DESC** (most recent deadline first), then closed logs without due date. Order comes from `compareLogs()` in `types.ts`. Closed log rows are greyed out (grey background, 60% opacity; a darker grey on hover; their deadline is plain muted text, no colored pill). Hovering an **open** row tints it with the accent color (`--row-hover`, never grey) so it can't be mistaken for a closed row. Descriptions are always fully visible (no hover needed). The **Title** cell shows the log title, then a muted meta line below it reading `{log type} · Open since {N} days` (open logs only — "Open since today" / "1 day" / "N days", computed from the log's creation/start date; closed logs show just the log type), then — when the log is assigned to people (since 1.0.20) — a muted line with a person icon, their names (A-Z) and an envelope button opening a draft to them with the **log title** as subject, then any category badges. **Clicking anywhere on a log row opens the Log Editor** — with two exceptions: clicking a link inside the description opens that link in the browser instead, and the envelope button only opens the email draft.
 - Sub-projects rendered nested below the body: each sub-project is connected to its parent by **tree connector lines** (a vertical trunk plus an elbow into each child's header, colored like the project headers), making the hierarchy path visually explicit.
 
 The **＋ Sub-project** button opens the Project Editor pre-filled with the current project as the parent. The **＋ Link** button opens the **Link Editor** (slide-in panel, 400px wide) to add a labelled URL to the project — or, through its **Attach to** choice, to one of the project's category values (shown on every project with that value). The **+** button opens a **type picker** dropdown (purple background, white text). Selecting a log type opens the Log Editor pre-filled with that type and the project.
@@ -351,7 +398,7 @@ A month calendar of **projects with open logs, placed on their date**, each with
 - **Which logs**: only **open** logs whose **log type** has **On calendar** ticked (Settings → Log Types, `show_on_calendar`; on by default). Logs of an unticked type are left off every card. The filter is `calendarLogsByProject()` in `calendar.ts` (unit-tested).
 - **Which projects**: every **open** project **with at least one open log of its own** of a type shown on the calendar, placed on its **date** (the mandatory project field). A project without open logs — just created, all logs closed, or a parent whose logs all sit in sub-projects — is **not shown** until it gets one (add the first log from the Project view). Closed projects (or under a closed ancestor — hidden like in the unfiltered Project view, via `computeVisibility()` + `displayedProjectIds()` in `filters.ts`) and template projects are not shown. A **sub-project has its own card** on its own date. A project whose open logs are all of unticked types has no card.
 - **One card per project**: cards of a day are sorted A-Z by **project path** (ancestors joined with `›`, e.g. "Client X › Phase 1"). Each card (tinted background + colored left bar) shows the **project path on top** (small, muted, 12px) with a small **+** button at its right, then **one row per open log of that project** (14px title; sub-projects' logs are on the sub-project's own card), **whatever the log's due date** — past, this week, months ahead or none — separated by thin lines. Logs are ordered by due date (earliest first, no date last), titles A-Z on ties (`compareLogs()`). Closed logs are never shown. Cards show only the project and the log titles — no type, categories or points. Long titles and paths are **never truncated**: they wrap over as many lines as needed, and the day card grows to fit. Cards dated **before today** are tinted red (until moved); others use the accent color.
-- **Log titles are colored by due date** — the same rules as the Project view's deadline pills (see the Deadline color rules under [Project Tree](#project-tree-main-area)): **red** = due this calendar week (up to Sunday) or earlier, **yellow** = next week, **green** = later; logs **without a due date** are muted grey. The text colors are darkened in light mode (`#dc2626` / `#b45309` / `#15803d`) and lightened in dark mode (`#f87171` / `#fbbf24` / `#4ade80`) to stay readable on the tinted cards. A small **legend** in the page header reads "Logs due: this week · next week · later · no date" in those colors. Hovering a log shows its title and its due date (e.g. "Due Fri, Oct 30 · click to edit · right-click to move the log by weeks").
+- **Log titles are colored by due date** — the same rules as the Project view's deadline pills (see the Deadline color rules under [Project Tree](#project-tree-main-area)): **red** = due this calendar week (up to Sunday) or earlier, **yellow** = next week, **green** = later; logs **without a due date** are muted grey. The text colors are darkened in light mode (`#dc2626` / `#b45309` / `#15803d`) and lightened in dark mode (`#f87171` / `#fbbf24` / `#4ade80`) to stay readable on the tinted cards. A small **legend** in the page header reads "Logs due: this week · next week · later · no date" in those colors. Hovering a log shows its title and its due date, and who it's assigned to when it is (e.g. "Due Fri, Oct 30 · assigned to Alice Martin, Bob Durand · click to edit · right-click to move the log by weeks").
 - **Clicking a log** opens the **Log Editor** for it; saving updates the calendar (closing the log removes it from the card; changing its project moves it to that project's card).
 - **+ next to the project name** opens the **Log Editor** for a **new log in that project** (project preselected; due date pre-filled with today). **Clicking an empty spot of a day does nothing** (since 1.0.3 — it used to create a log due that day); projects are created from the Project view.
 - **Click a project name** (the path at the top of a card; underlined on hover) to open the **Project view filtered on that project** (all other filters cleared — same `pendingProjectFocus` handoff as cloning a template).
@@ -368,6 +415,7 @@ At `/templates`, via the **Templates** tab. Behaves like the Project view — sa
 - is a **regular project** (never a template) that appears in the Project view;
 - is **fully independent** — later edits to the template never affect projects cloned from it, and vice versa;
 - carries the same category values, so it shows the same **category value links** (those belong to the values and are not copied);
+- has the same **people** as the template (since 1.0.20), each added **today with their current position** — a new snapshot, as if added by hand that day — and every copied log keeps its assignees;
 - after cloning, the app navigates to the Project view (`/projects`) with all filters cleared and the project filter set to the new project (handed off via the `pendingProjectFocus` store).
 
 **Date re-anchoring on clone** (template dates are typically in the past):
@@ -377,12 +425,29 @@ At `/templates`, via the **Templates** tab. Behaves like the Project view — sa
 - **Project start dates** become today; **end dates** shift by the same per-project amount so planned duration is preserved. An end date without a start date falls back to the global log shift.
 - Closed state / closed dates are copied unchanged; the template's own dates are untouched.
 
+### People Page
+
+At `/people`, via the **People** tab (since 1.0.20; `src/routes/people/+page.svelte`): the people you work with — see [`people`](#table-people). **Just for you: nobody is ever notified of anything.**
+
+- **Header**: title, the number of people, a **search** box and **+ New Person**. The search matches name, email and position: every word typed must appear in one of them, case-insensitive (words may match different fields — "ann dev" finds Ann, Developer). Accents count ("chloe" doesn't find "Chloé"), like the log search.
+- **Table**, A-Z by name: **Name**, **Position** (today's), **Email**, **Projects** (how many projects they're on) and **Open logs** (how many open logs are assigned to them) — template projects and their logs aren't counted. Clicking a row opens the **Person Editor**. A footnote recalls that nobody is notified and that projects keep the position each person had when added.
+- Empty states: *"No people yet. Click + New Person to add someone you work with — then add them to projects and assign them logs."*; a search without match shows *"No one matches "…"."*
+
+**Person Editor** (slide-in panel, 480px wide; `PersonEditor.svelte`):
+- **Name** (required) / **Position** on one row, then **Email**. **Enter** in a field saves. The Name field is focused on open.
+- Changing the position of someone already on projects shows a hint: *their projects keep the position they had when they were added; the new one applies to the projects they join from now on.*
+- For an existing person, two lists:
+  - **Projects** (with their count): each project they're on — its path, *Template* / *Closed* tags, "as {position} · since {date}" (the snapshot). Clicking one opens the **Project view filtered on that project** (same `pendingProjectFocus` handoff as the Calendar); template projects aren't clickable.
+  - **Assigned logs** ("N open / total"): the logs assigned to them, sorted like the project cards' logs — title, *Closed* tag, project path, due date (colored like the deadline pills while open). Clicking one opens its project in the Project view; template logs aren't clickable.
+- **Delete** → **Confirm delete?** — refused while they're on a project or assigned to a log (see [Deletion rules](#deletion-rules-history-preservation)); the reason shows at the top of the panel.
+
 ### Log Editor (slide-in panel, 780px wide)
 
 Fields, in layout order:
 - Row 1 — **Title** (required) / **Log Type** (required)
 - Row 2 — **Due Date** (required; **pre-filled with today** for a new log since 1.0.8, like the Project Editor's date) / **Status** (open/closed toggle). Due Date has **quick-date badges** below the picker: `Today · Next Mon. · Next Fri. · +1 wk · +2 wk` — one click fills the date field (nothing saved until Save/Create). Since 1.0.9, every badge except `Today` counts from the **date currently in the field** (or from **today** when the field is empty), not from the log's saved due date — so clicking one again keeps moving forward: `Next Mon.` / `Next Fri.` = the first Monday / Friday **strictly after** that date (e.g. from Mon, Nov 23: `Next Mon.` → Mon, Nov 30, again → Mon, Dec 7; `Next Fri.` → Fri, Nov 27, again → Fri, Dec 4); `+1 wk` / `+2 wk` = 1 or 2 weeks after that date, same weekday (clicking `+1 wk` twice adds up to 2 weeks). The helpers are `nextWeekday()` and `addWeeks()` in `calendar.ts` (unit-tested). Tooltips show the resolved date. On click the date input flashes accent-colored for 300ms as feedback. Dates are computed in local time (not UTC) to avoid day-shift near midnight.
 - Row 3 — **Project** (dropdown, full width — required; directly below Due Date / Status since 1.0.0, it used to be the last field)
+- **Assigned to** (since 1.0.20; optional, any number of people — [`log_people`](#table-log_people)): one chip per assigned person (name, today's position, **×** to unassign), then a search box to add someone (see [Person picker](#person-picker)); its placeholder reads *"Assign to someone…"*, then *"Assign someone else…"*. Once someone is assigned, an **Email** button appears next to the label (a draft to them, with the log title as subject — see [Email buttons](#email-buttons-mail-drafts)).
 - **Categories** — 2×2 grid of badge toggles, one group per category; multiple values selectable per category; values sorted alphabetically; **"+ Add" button in each group** to create new category values on the fly (auto-selected after creation, race-condition safe via `pendingAdd` promise tracking; a failed creation is caught so it can't break Save)
 - **Open Points** (rich text — see Rich Text Editor section; the log's main description, DB column `description`)
 - **Closed Points** (rich text; DB column `closed_description`) — notes on resolved/done items, hidden by default in the views (see below)
@@ -398,8 +463,17 @@ Fields:
 - Description
 - Start Date, End Date (optional, no logic enforced — same row). A **new project's Start Date is pre-filled with today** (since 1.0.8 — also for sub-projects and projects quick-added from Settings); End Date starts empty
 - Parent Project + Closed checkbox (same row; parent takes 3× width)
+- **People** (since 1.0.20 — [`project_people`](#table-project_people)): one row per person on the project, in the order they were added — name, the **position they had when added**, a **"now {position}"** tag (orange) when their position has changed since, "since {date}" (or *"added on save"* for someone just added), and **✕** to remove them. Below, a search box adds someone (see [Person picker](#person-picker)). A hint recalls that each person keeps the position they had when added. With at least one person, an **Email everyone** button sits next to the section title (subject = the project path, as on the card, built from the title and parent being edited). Nothing is saved until **Save**; removing and re-adding someone before saving keeps their original position and date.
 - **Default Categories** — 2×2 grid of badge toggles; categories assigned here are inherited by all logs in this project and descendant sub-projects; includes "**+ Add**" inline creation per category
 - Delete (blocked if sub-projects or logs exist — move or delete the logs first)
+
+### Person Picker
+
+The search box that adds a person in the Project Editor (People) and the Log Editor (Assigned to) — `PersonPicker.svelte`. People are created on the People page, not here.
+- Focusing it opens the list of everyone not added yet, A-Z, each with their position and email; typing narrows it (same matching as the [People page](#people-page) search).
+- **↑ / ↓** move the highlight, **Enter** or a click adds the highlighted person, **Escape** clears the text and leaves the box. The box stays focused after a pick, so several people can be added in a row.
+- When the list is empty it says why: *"No people yet — add them in the People tab."*, *"No one matches "…"."* or *"Everyone is already added."*
+- The list sits in the page flow under the box (not floating). The component has a single root element: as two siblings directly in the editors' flex-column panel body, the scrollable list was squashed to a thin line.
 
 ### Rich Text Editor
 
@@ -426,6 +500,15 @@ Additional behaviors:
 
 Links in the rich text editor and log card descriptions open in the **system default browser** via `@tauri-apps/plugin-opener` (`openUrl`). Permission: `opener:allow-open-url` in `src-tauri/capabilities/default.json`.
 
+### Email buttons (mail drafts)
+
+Since 1.0.20, projects and logs with people have an **Email** button (`EmailButton.svelte`): on the project card's people row and in the Project Editor (**Email everyone** — everyone on the project), and on a log's assignee line and in the Log Editor (the people assigned to the log). It **opens a new email draft in the default mail app** — the new Outlook on Windows when it's the default app for email links — addressed to those people, with a subject: the **project path** (e.g. "Client X › Phase 1") or the **log title**. **Nothing is sent**: you write and send the email yourself; nobody is notified by the app.
+
+- It's a plain `mailto:` link (`mailtoUrl()` in `src/lib/people.ts`, unit-tested) opened through `openLink()` (allowed by the opener's default-URL scope, `mailto:*`). The addresses are separated by **`;` on Windows** (Outlook's usual separator — the new Outlook accepts both `;` and `,`) and by `,` elsewhere (`mailtoSeparator()`, from `navigator.platform`). Addresses are trimmed, blank ones skipped and duplicates (case-insensitive) dropped; only the subject is set (no body).
+- **Which mail app opens** is the operating system's choice: on Windows, *Settings → Apps → Default apps → Outlook (new)* → set it for **MAILTO**; on macOS, Mail → Settings → General → *Default email reader*.
+- People without an email address are left out: the tooltip names them. When nobody has one, the button is disabled (tooltip *"No email address for the people on this project"*).
+- Clicking the button never opens the editor or the log behind it.
+
 ### Tray Icon & "Logs hidden" Mode (screen sharing)
 
 The app puts an icon in the system tray (Windows notification area / macOS menu bar), built in `setup_tray()` in `src-tauri/src/lib.rs` (Tauri `tray-icon` feature). It lets the user bring NoteLedger up during a screen share to pick a link without showing their logs.
@@ -435,7 +518,7 @@ The app puts an icon in the system tray (Windows notification area / macOS menu 
 - **The window's close button minimizes** the window to the taskbar instead of quitting (`on_window_event` → `CloseRequested` → `prevent_close()` + `minimize()` in `lib.rs`), so the app and its tray icon keep running. Click the app in the taskbar to bring it back as usual.
 - **Opening the app normally** (taskbar, Alt+Tab, Dock) doesn't change the mode.
 - **Only one Note Ledger can run at a time** (`tauri-plugin-single-instance`, registered first in `run()` in `lib.rs`). Launching it again — Start menu, desktop shortcut, Dock — while it's already running (even minimized) doesn't open a second copy: the running window is restored and brought to the front, exactly like a taskbar click (Logs hidden mode isn't touched), and the new copy exits at once. The database is opened in `setup` (`open_database()`), which runs only after the plugin has checked, so a second copy never opens, backs up or migrates the database.
-- **What's hidden** while the mode is on: every log table on project cards (Project view and Templates, as if all cards were folded; the fold chevron is disabled), the log rows on Calendar cards (project names stay), the "+" add-log buttons and the empty-state messages about logs. An open Log Editor is hidden too, but stays mounted, so an unsaved edit reappears intact when the mode is turned off. Projects, their category badges, links and log counts stay visible.
+- **What's hidden** while the mode is on: every log table on project cards (Project view and Templates, as if all cards were folded; the fold chevron is disabled), the log rows on Calendar cards (project names stay), the "+" add-log buttons and the empty-state messages about logs. An open Log Editor is hidden too, but stays mounted, so an unsaved edit reappears intact when the mode is turned off. The people assigned to logs go with the log rows, and the Person Editor's **Assigned logs** list reads *"Logs are hidden."* (its count stays). Projects, their category badges, links, **people** (since 1.0.20) and log counts stay visible — including the People page's *Open logs* numbers.
 - **The "Hide logs" toggle**: in the Project view menu bar, right after the log search (the place for immediate filters), an eye button switches the mode on and off by hand. While the mode is on it reads **"Logs hidden"** in amber. It's the only way to turn the mode off; "Clear all" doesn't reset it, and other views show no indicator.
 - The mode is never saved: the app always starts with logs visible.
 - Window previews (taskbar hover, Alt+Tab) show whatever the window last displayed, so open the app from the tray icon, not the taskbar, while sharing.

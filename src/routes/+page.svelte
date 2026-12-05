@@ -2,9 +2,10 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import LogEditor from '$lib/components/LogEditor.svelte';
-  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate, logsHidden } from '$lib/store';
-  import type { Log, Project, PicklistValue } from '$lib/types';
-  import { deadlineLevel } from '$lib/types';
+  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate, logsHidden, people } from '$lib/store';
+  import type { Log, Project, PicklistValue, Person } from '$lib/types';
+  import { deadlineLevel, projectPath } from '$lib/types';
+  import { peopleByIds } from '$lib/people';
   import { computeVisibility, displayedProjectIds } from '$lib/filters';
   import { densityStyle } from '$lib/density';
   import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, monthWeeks, shownWeeks, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
@@ -50,20 +51,12 @@
     return log.due_date ? `due-${deadlineLevel(log.due_date)}` : 'due-none';
   }
 
-  function logTooltip(log: Log): string {
-    return `${log.title}\n${log.due_date ? `Due ${fmtDay(log.due_date)}` : 'No due date'} · click to edit · right-click to move the log by weeks`;
-  }
-
-  // "Parent › Child" — takes the store snapshot so callers re-render on updates.
-  function projectPath(projectId: number, allProjects: Project[]): string {
-    const parts: string[] = [];
-    let cur = allProjects.find(p => p.id === projectId);
-    while (cur) {
-      parts.unshift(cur.title);
-      const parentId = cur.parent_id;
-      cur = parentId != null ? allProjects.find(p => p.id === Number(parentId)) : undefined;
-    }
-    return parts.join(' › ');
+  // Takes the people list so the tooltip updates with it.
+  function logTooltip(log: Log, allPeople: Person[]): string {
+    const assignees = peopleByIds(log.person_ids ?? [], allPeople).map(p => p.name);
+    return `${log.title}\n${log.due_date ? `Due ${fmtDay(log.due_date)}` : 'No due date'}`
+      + (assignees.length ? ` · assigned to ${assignees.join(', ')}` : '')
+      + ' · click to edit · right-click to move the log by weeks';
   }
 
   // ── Weekends ──────────────────────────────────────────────────────────────
@@ -509,7 +502,7 @@
                       {#each $logsHidden ? [] : card.logs as log (log.id)}
                         <button
                           class="card-log {dueClass(log)}"
-                          title={logTooltip(log)}
+                          title={logTooltip(log, $people)}
                           on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'log', log })}
                           on:click={() => onLogClick(log)}
                         >{log.title}</button>

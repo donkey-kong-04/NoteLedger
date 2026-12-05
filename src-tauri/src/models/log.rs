@@ -17,4 +17,6 @@ pub struct Log {
     pub category2_ids: Vec<i64>,
     pub category3_ids: Vec<i64>,
     pub category4_ids: Vec<i64>,
+    /// The people the log is assigned to (any number). Saving replaces the set.
+    pub person_ids: Vec<i64>,
 }

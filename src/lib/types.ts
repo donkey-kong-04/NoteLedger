@@ -17,6 +17,24 @@ export interface PicklistValue {
   show_on_calendar: boolean;
 }
 
+// Someone the user works with — a record for the user only: nothing is ever
+// sent to them (the Email buttons only open a draft in the user's mail app).
+export interface Person {
+  id: number;
+  name: string;
+  email: string;
+  position: string;
+}
+
+// A person on a project. `position` and `added_date` are set by the server
+// when the person is added: their position at that moment, kept even if the
+// person's position changes later. Only `person_id` is read when saving.
+export interface ProjectMember {
+  person_id: number;
+  position: string;
+  added_date: string; // 'YYYY-MM-DD'; '' for someone added in the editor but not saved yet
+}
+
 export interface Project {
   id: number;
   title: string;
@@ -31,6 +49,7 @@ export interface Project {
   category2_ids: number[];
   category3_ids: number[];
   category4_ids: number[];
+  members: ProjectMember[];
 }
 
 export interface ProjectLink {
@@ -63,6 +82,7 @@ export interface Log {
   category2_ids: number[];
   category3_ids: number[];
   category4_ids: number[];
+  person_ids: number[]; // the people the log is assigned to
 }
 
 // Rich-text fields keep markup like "<p><br></p>" after being emptied, so a
@@ -133,6 +153,18 @@ export function sortedProjectOptions(projects: Project[], excludeId?: number): {
   }
   walk(null, 0);
   return result;
+}
+
+// "Parent › Child" — the project's title after its ancestors' titles.
+export function projectPath(projectId: number, allProjects: Project[]): string {
+  const parts: string[] = [];
+  let cur = allProjects.find(p => p.id === projectId);
+  while (cur && parts.length < 100) {
+    parts.unshift(cur.title);
+    const parentId = cur.parent_id;
+    cur = parentId != null ? allProjects.find(p => p.id === Number(parentId)) : undefined;
+  }
+  return parts.join(' › ');
 }
 
 // Whole days between an ISO date (YYYY-MM-DD) and today, in local time.

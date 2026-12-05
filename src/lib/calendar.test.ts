@@ -156,7 +156,7 @@ describe('calendarLogsByProject', () => {
   const log = (id: number, project_id: number, type_id: number, extra: Partial<Log> = {}): Log => ({
     id, type_id, title: `L${id}`, description: '', closed_description: '', start_date: '2026-01-01',
     due_date: null, is_closed: false, closed_date: null, project_id,
-    category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], ...extra,
+    category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], person_ids: [], ...extra,
   });
   const type = (id: number, show_on_calendar: boolean): PicklistValue =>
     ({ id, picklist_type: 'log_type', label: `T${id}`, show_on_calendar });

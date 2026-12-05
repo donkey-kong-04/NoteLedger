@@ -1,9 +1,12 @@
 <script lang="ts">
   import { createEventDispatcher, tick } from 'svelte';
   import Badge from './Badge.svelte';
-  import type { Project, PicklistValue } from '../types';
-  import { CAT_COLORS, sortedProjectOptions } from '../types';
-  import { createProject, updateProject, deleteProject, createPicklistValue, picklists } from '../store';
+  import PersonPicker from './PersonPicker.svelte';
+  import EmailButton from './EmailButton.svelte';
+  import type { Project, PicklistValue, Person } from '../types';
+  import { CAT_COLORS, projectPath, sortedProjectOptions } from '../types';
+  import { createProject, updateProject, deleteProject, createPicklistValue, picklists, people } from '../store';
+  import { membersWithPeople } from '../people';
   import { dateKey } from '../calendar';
 
   export let project: Project | null = null;
@@ -29,7 +32,8 @@
     category2_ids: [...(project.category2_ids ?? [])],
     category3_ids: [...(project.category3_ids ?? [])],
     category4_ids: [...(project.category4_ids ?? [])],
-  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [] };
+    members: (project.members ?? []).map(m => ({ ...m })),
+  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], members: [] };
 
   let confirmDelete = false;
   let error = '';
@@ -88,6 +92,28 @@
     const cur = draft[key];
     draft = { ...draft, [key]: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] };
     addDraft[slot] = '';
+  }
+
+  // ── People ─────────────────────────────────────────────────────────────
+  // The server keeps, for each person, the position they had when added
+  // (set on save). Someone added here shows their current position, which is
+  // what will be kept; until saved they have no date yet.
+  $: memberRows = membersWithPeople(draft.members, $people);
+  // Same subject as the project card's Email button: the project path
+  // ("Client X › Phase 1"), with the title and parent as edited here.
+  $: parentPath = draft.parent_id != null ? projectPath(Number(draft.parent_id), allProjects) : '';
+  $: emailSubject = parentPath ? `${parentPath} › ${draft.title.trim()}` : draft.title.trim();
+
+  function addMember(person: Person) {
+    if (draft.members.some(m => m.person_id === person.id)) return;
+    // Removed and added back before saving: still the same membership.
+    const saved = project?.members?.find(m => m.person_id === person.id);
+    const member = saved ? { ...saved } : { person_id: person.id, position: person.position, added_date: '' };
+    draft = { ...draft, members: [...draft.members, member] };
+  }
+
+  function removeMember(personId: number) {
+    draft = { ...draft, members: draft.members.filter(m => m.person_id !== personId) };
   }
 
   $: canSave = !!draft.title.trim() && !!draft.date;
@@ -178,6 +204,34 @@
         </label>
       </div>
     </div>
+
+    <div class="section-title section-title-row">
+      <span>People</span>
+      {#if memberRows.length > 0}
+        <EmailButton recipients={memberRows.map(r => r.person)} subject={emailSubject} what="this project" label="Email everyone" />
+      {/if}
+    </div>
+    <p class="section-hint">Each person keeps the position they had when added to the project, even if their position changes later.</p>
+    {#if memberRows.length > 0}
+      <div class="members">
+        {#each memberRows as { member, person } (person.id)}
+          {@const pending = !member.added_date}
+          {@const changed = !pending && person.position !== member.position}
+          <div class="member-row">
+            <span class="member-name">{person.name}</span>
+            <span class="member-pos" title="Their position when added to the project">{member.position || 'No position'}</span>
+            {#if changed}
+              <span class="member-now" title="Their position today (People page). This project keeps the one they had when added.">now {person.position || 'no position'}</span>
+            {/if}
+            <span class="member-date">{pending ? 'added on save' : `since ${member.added_date}`}</span>
+            <button type="button" class="member-remove" on:click={() => removeMember(person.id)}
+              title="Remove {person.name} from the project" aria-label="Remove {person.name}">✕</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <PersonPicker pickedIds={draft.members.map(m => m.person_id)} placeholder="Add a person to the project…"
+      on:pick={e => addMember(e.detail)} />
 
     <div class="section-title">Default Categories</div>
     <p class="section-hint">Logs in this project will match filters for these categories even if not set on the log itself.</p>
@@ -300,6 +354,32 @@
   .section-hint {
     font-size: 12px; color: var(--text-muted); margin: 0; line-height: 1.5;
   }
+  .section-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .section-title-row :global(.email-btn) { text-transform: none; letter-spacing: 0; }
+
+  .members { display: flex; flex-direction: column; gap: 4px; }
+  .member-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 6px 5px 10px;
+    font-size: 13px;
+  }
+  .member-name { font-weight: 600; color: var(--text); }
+  .member-pos { color: var(--text-muted); }
+  .member-now {
+    font-size: 11px; color: #b45309;
+    background: rgba(245,158,11,0.12);
+    border-radius: 999px; padding: 1px 7px;
+  }
+  .member-date { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .member-remove {
+    width: 22px; height: 22px; border-radius: 6px;
+    border: none; background: none; cursor: pointer;
+    color: var(--text-muted); font-size: 11px; padding: 0;
+  }
+  .member-remove:hover { background: rgba(239,68,68,0.12); color: #ef4444; }
 
   .cats-grid {
     display: grid;

@@ -24,6 +24,7 @@ function project(id: number, parent_id: number | null, extra: Partial<Project> =
     category2_ids: [],
     category3_ids: [],
     category4_ids: [],
+    members: [],
     ...extra,
   };
 }
@@ -44,6 +45,7 @@ function log(id: number, project_id: number, extra: Partial<Log> = {}): Log {
     category2_ids: [],
     category3_ids: [],
     category4_ids: [],
+    person_ids: [],
     ...extra,
   };
 }

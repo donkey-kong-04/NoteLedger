@@ -14,21 +14,32 @@ use models::log::Log;
 use models::project::Project;
 use models::project_link::ProjectLink;
 use models::value_link::ValueLink;
+use models::person::Person;
 
 pub struct AppState(Mutex<Connection>);
+
+/// Error text for the UI. The repos raise their messages for the user (a
+/// missing name, a value still in use…) as `InvalidParameterName(msg)`: show
+/// `msg` alone, without rusqlite's "Invalid parameter name: " in front.
+fn ui_error(e: rusqlite::Error) -> String {
+    match e {
+        rusqlite::Error::InvalidParameterName(msg) => msg,
+        other => other.to_string(),
+    }
+}
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Result<UserSettings, String> {
     let conn = state.0.lock().unwrap();
-    db::settings_repo::load(&conn).map_err(|e| e.to_string())
+    db::settings_repo::load(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn save_settings(state: State<AppState>, settings: UserSettings) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::settings_repo::save(&conn, &settings).map_err(|e| e.to_string())
+    db::settings_repo::save(&conn, &settings).map_err(ui_error)
 }
 
 // ── Picklists ─────────────────────────────────────────────────────────────────
@@ -36,38 +47,38 @@ fn save_settings(state: State<AppState>, settings: UserSettings) -> Result<(), S
 #[tauri::command]
 fn get_all_picklists(state: State<AppState>) -> Result<Vec<PicklistValue>, String> {
     let conn = state.0.lock().unwrap();
-    db::picklist_repo::list_all(&conn).map_err(|e| e.to_string())
+    db::picklist_repo::list_all(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn create_picklist_value(state: State<AppState>, picklist_type: String, label: String) -> Result<PicklistValue, String> {
     let conn = state.0.lock().unwrap();
-    let id = db::picklist_repo::insert(&conn, &picklist_type, &label).map_err(|e| e.to_string())?;
+    let id = db::picklist_repo::insert(&conn, &picklist_type, &label).map_err(ui_error)?;
     Ok(PicklistValue { id, picklist_type, label, show_on_calendar: true })
 }
 
 #[tauri::command]
 fn update_picklist_value(state: State<AppState>, id: i64, label: String) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::picklist_repo::update(&conn, id, &label).map_err(|e| e.to_string())
+    db::picklist_repo::update(&conn, id, &label).map_err(ui_error)
 }
 
 #[tauri::command]
 fn set_log_type_on_calendar(state: State<AppState>, id: i64, show: bool) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::picklist_repo::set_show_on_calendar(&conn, id, show).map_err(|e| e.to_string())
+    db::picklist_repo::set_show_on_calendar(&conn, id, show).map_err(ui_error)
 }
 
 #[tauri::command]
 fn delete_picklist_value(state: State<AppState>, id: i64) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::picklist_repo::delete(&conn, id).map_err(|e| e.to_string())
+    db::picklist_repo::delete(&conn, id).map_err(ui_error)
 }
 
 #[tauri::command]
 fn replace_log_type(state: State<AppState>, from_id: i64, to_id: i64) -> Result<usize, String> {
     let conn = state.0.lock().unwrap();
-    db::picklist_repo::replace_log_type(&conn, from_id, to_id).map_err(|e| e.to_string())
+    db::picklist_repo::replace_log_type(&conn, from_id, to_id).map_err(ui_error)
 }
 
 // ── Projects ──────────────────────────────────────────────────────────────
@@ -75,13 +86,13 @@ fn replace_log_type(state: State<AppState>, from_id: i64, to_id: i64) -> Result<
 #[tauri::command]
 fn get_projects(state: State<AppState>) -> Result<Vec<Project>, String> {
     let conn = state.0.lock().unwrap();
-    db::project_repo::list(&conn).map_err(|e| e.to_string())
+    db::project_repo::list(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn create_project(state: State<AppState>, mut project: Project) -> Result<Project, String> {
     let conn = state.0.lock().unwrap();
-    let id = db::project_repo::insert(&conn, &project).map_err(|e| e.to_string())?;
+    let id = db::project_repo::insert(&conn, &project).map_err(ui_error)?;
     project.id = id;
     Ok(project)
 }
@@ -89,19 +100,19 @@ fn create_project(state: State<AppState>, mut project: Project) -> Result<Projec
 #[tauri::command]
 fn update_project(state: State<AppState>, project: Project) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::project_repo::update(&conn, &project).map_err(|e| e.to_string())
+    db::project_repo::update(&conn, &project).map_err(ui_error)
 }
 
 #[tauri::command]
 fn delete_project(state: State<AppState>, id: i64) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::project_repo::delete(&conn, id).map_err(|e| e.to_string())
+    db::project_repo::delete(&conn, id).map_err(ui_error)
 }
 
 #[tauri::command]
 fn clone_project(state: State<AppState>, id: i64, new_title: String) -> Result<i64, String> {
     let conn = state.0.lock().unwrap();
-    db::project_repo::clone_tree(&conn, id, &new_title).map_err(|e| e.to_string())
+    db::project_repo::clone_tree(&conn, id, &new_title).map_err(ui_error)
 }
 
 // ── Project Links ─────────────────────────────────────────────────────────────
@@ -109,13 +120,13 @@ fn clone_project(state: State<AppState>, id: i64, new_title: String) -> Result<i
 #[tauri::command]
 fn get_project_links(state: State<AppState>) -> Result<Vec<ProjectLink>, String> {
     let conn = state.0.lock().unwrap();
-    db::project_link_repo::list_all(&conn).map_err(|e| e.to_string())
+    db::project_link_repo::list_all(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn create_project_link(state: State<AppState>, mut link: ProjectLink) -> Result<ProjectLink, String> {
     let conn = state.0.lock().unwrap();
-    let id = db::project_link_repo::insert(&conn, &link).map_err(|e| e.to_string())?;
+    let id = db::project_link_repo::insert(&conn, &link).map_err(ui_error)?;
     link.id = id;
     Ok(link)
 }
@@ -123,13 +134,13 @@ fn create_project_link(state: State<AppState>, mut link: ProjectLink) -> Result<
 #[tauri::command]
 fn update_project_link(state: State<AppState>, link: ProjectLink) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::project_link_repo::update(&conn, &link).map_err(|e| e.to_string())
+    db::project_link_repo::update(&conn, &link).map_err(ui_error)
 }
 
 #[tauri::command]
 fn delete_project_link(state: State<AppState>, id: i64) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::project_link_repo::delete(&conn, id).map_err(|e| e.to_string())
+    db::project_link_repo::delete(&conn, id).map_err(ui_error)
 }
 
 // ── Category Value Links ──────────────────────────────────────────────────────
@@ -137,13 +148,13 @@ fn delete_project_link(state: State<AppState>, id: i64) -> Result<(), String> {
 #[tauri::command]
 fn get_value_links(state: State<AppState>) -> Result<Vec<ValueLink>, String> {
     let conn = state.0.lock().unwrap();
-    db::value_link_repo::list_all(&conn).map_err(|e| e.to_string())
+    db::value_link_repo::list_all(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn create_value_link(state: State<AppState>, mut link: ValueLink) -> Result<ValueLink, String> {
     let conn = state.0.lock().unwrap();
-    let id = db::value_link_repo::insert(&conn, &link).map_err(|e| e.to_string())?;
+    let id = db::value_link_repo::insert(&conn, &link).map_err(ui_error)?;
     link.id = id;
     Ok(link)
 }
@@ -151,13 +162,42 @@ fn create_value_link(state: State<AppState>, mut link: ValueLink) -> Result<Valu
 #[tauri::command]
 fn update_value_link(state: State<AppState>, link: ValueLink) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::value_link_repo::update(&conn, &link).map_err(|e| e.to_string())
+    db::value_link_repo::update(&conn, &link).map_err(ui_error)
 }
 
 #[tauri::command]
 fn delete_value_link(state: State<AppState>, id: i64) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::value_link_repo::delete(&conn, id).map_err(|e| e.to_string())
+    db::value_link_repo::delete(&conn, id).map_err(ui_error)
+}
+
+// ── People ────────────────────────────────────────────────────────────────────
+// A record for the user only: nothing is ever sent to these people.
+
+#[tauri::command]
+fn get_people(state: State<AppState>) -> Result<Vec<Person>, String> {
+    let conn = state.0.lock().unwrap();
+    db::people_repo::list_all(&conn).map_err(ui_error)
+}
+
+#[tauri::command]
+fn create_person(state: State<AppState>, mut person: Person) -> Result<Person, String> {
+    let conn = state.0.lock().unwrap();
+    let id = db::people_repo::insert(&conn, &person).map_err(ui_error)?;
+    person.id = id;
+    Ok(person)
+}
+
+#[tauri::command]
+fn update_person(state: State<AppState>, person: Person) -> Result<(), String> {
+    let conn = state.0.lock().unwrap();
+    db::people_repo::update(&conn, &person).map_err(ui_error)
+}
+
+#[tauri::command]
+fn delete_person(state: State<AppState>, id: i64) -> Result<(), String> {
+    let conn = state.0.lock().unwrap();
+    db::people_repo::delete(&conn, id).map_err(ui_error)
 }
 
 // ── Logs ──────────────────────────────────────────────────────────────────────
@@ -165,14 +205,14 @@ fn delete_value_link(state: State<AppState>, id: i64) -> Result<(), String> {
 #[tauri::command]
 fn get_logs(state: State<AppState>) -> Result<Vec<Log>, String> {
     let conn = state.0.lock().unwrap();
-    db::log_repo::list(&conn).map_err(|e| e.to_string())
+    db::log_repo::list(&conn).map_err(ui_error)
 }
 
 #[tauri::command]
 fn create_log(state: State<AppState>, mut log: Log) -> Result<Log, String> {
     let conn = state.0.lock().unwrap();
     log.start_date = Local::now().date_naive().to_string();
-    let id = db::log_repo::insert(&conn, &log).map_err(|e| e.to_string())?;
+    let id = db::log_repo::insert(&conn, &log).map_err(ui_error)?;
     log.id = id;
     Ok(log)
 }
@@ -186,14 +226,14 @@ fn update_log(state: State<AppState>, mut log: Log) -> Result<Log, String> {
     } else if !log.is_closed {
         log.closed_date = None;
     }
-    db::log_repo::update(&conn, &log).map_err(|e| e.to_string())?;
+    db::log_repo::update(&conn, &log).map_err(ui_error)?;
     Ok(log)
 }
 
 #[tauri::command]
 fn delete_log(state: State<AppState>, id: i64) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
-    db::log_repo::delete(&conn, id).map_err(|e| e.to_string())
+    db::log_repo::delete(&conn, id).map_err(ui_error)
 }
 
 // ── Tray icon: "show with logs hidden" ──────────────────────────────────────
@@ -295,6 +335,7 @@ pub fn run() {
             get_projects, create_project, update_project, delete_project, clone_project,
             get_project_links, create_project_link, update_project_link, delete_project_link,
             get_value_links, create_value_link, update_value_link, delete_value_link,
+            get_people, create_person, update_person, delete_person,
             get_logs, create_log, update_log, delete_log,
             show_main_window,
         ])

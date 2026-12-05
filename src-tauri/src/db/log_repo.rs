@@ -15,6 +15,18 @@ fn sync_cat(conn: &Connection, table: &str, log_id: i64, ids: &[i64]) -> Result<
     Ok(())
 }
 
+/// Makes `ids` the people the log is assigned to (replaces the whole set).
+fn sync_people(conn: &Connection, log_id: i64, ids: &[i64]) -> Result<()> {
+    conn.execute("DELETE FROM log_people WHERE log_id = ?1", params![log_id])?;
+    for &pid in ids {
+        conn.execute(
+            "INSERT OR IGNORE INTO log_people (log_id, person_id) VALUES (?1, ?2)",
+            params![log_id, pid],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn list(conn: &Connection) -> Result<Vec<Log>> {
     let mut stmt = conn.prepare(
         "SELECT id, type_id, title, description, start_date, due_date,
@@ -37,6 +49,7 @@ pub fn list(conn: &Connection) -> Result<Vec<Log>> {
             category2_ids: vec![],
             category3_ids: vec![],
             category4_ids: vec![],
+            person_ids: vec![],
         })
     })?.collect::<Result<Vec<_>>>()?;
 
@@ -58,11 +71,19 @@ pub fn list(conn: &Connection) -> Result<Vec<Log>> {
     let c3 = load_cats(CAT_TABLES[2])?;
     let c4 = load_cats(CAT_TABLES[3])?;
 
+    let mut assignees: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT log_id, person_id FROM log_people ORDER BY log_id, person_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows { let (lid, pid) = row?; assignees.entry(lid).or_default().push(pid); }
+    }
+
     Ok(logs.into_iter().map(|mut l| {
         l.category1_ids = c1.get(&l.id).cloned().unwrap_or_default();
         l.category2_ids = c2.get(&l.id).cloned().unwrap_or_default();
         l.category3_ids = c3.get(&l.id).cloned().unwrap_or_default();
         l.category4_ids = c4.get(&l.id).cloned().unwrap_or_default();
+        l.person_ids = assignees.get(&l.id).cloned().unwrap_or_default();
         l
     }).collect())
 }
@@ -84,6 +105,7 @@ pub fn insert(conn: &Connection, log: &Log) -> Result<i64> {
     for (table, ids) in CAT_TABLES.iter().zip(cat_ids) {
         sync_cat(&tx, table, id, ids)?;
     }
+    sync_people(&tx, id, &log.person_ids)?;
     tx.commit()?;
     Ok(id)
 }
@@ -105,11 +127,13 @@ pub fn update(conn: &Connection, log: &Log) -> Result<()> {
     for (table, ids) in CAT_TABLES.iter().zip(cat_ids) {
         sync_cat(&tx, table, log.id, ids)?;
     }
+    sync_people(&tx, log.id, &log.person_ids)?;
     tx.commit()?;
     Ok(())
 }
 
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
+    // log_category_* and log_people rows cascade on delete.
     conn.execute("DELETE FROM logs WHERE id = ?1", params![id])?;
     Ok(())
 }

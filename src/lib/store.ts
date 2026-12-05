@@ -2,7 +2,7 @@ import { writable, derived } from 'svelte/store';
 import { parseSearchTokens, logMatchesSearch } from './search';
 import { logMatchesSlot, computeVisibility } from './filters';
 import { invoke } from '@tauri-apps/api/core';
-import type { UserSettings, PicklistValue, Log, Project, ProjectLink, ValueLink } from './types';
+import type { UserSettings, PicklistValue, Log, Project, ProjectLink, ValueLink, Person } from './types';
 
 export const settings = writable<UserSettings>({
   category1_label: 'Category 1',
@@ -18,6 +18,8 @@ export const projects = writable<Project[]>([]);
 export const logs = writable<Log[]>([]);
 export const projectLinks = writable<ProjectLink[]>([]);
 export const valueLinks = writable<ValueLink[]>([]);
+// Everyone in the People list, A-Z (as the server returns them).
+export const people = writable<Person[]>([]);
 
 // Set before navigating to the Project view to have it clear its filters and
 // focus the project filter on this project (used after cloning a template and
@@ -101,13 +103,14 @@ export const filterDrawerOpen = writable(false);
 export const logsHidden = writable(false);
 
 export async function loadAll() {
-  const [s, p, pr, l, pl, vl] = await Promise.all([
+  const [s, p, pr, l, pl, vl, pe] = await Promise.all([
     invoke<UserSettings>('get_settings'),
     invoke<PicklistValue[]>('get_all_picklists'),
     invoke<Project[]>('get_projects'),
     invoke<Log[]>('get_logs'),
     invoke<ProjectLink[]>('get_project_links'),
     invoke<ValueLink[]>('get_value_links'),
+    invoke<Person[]>('get_people'),
   ]);
   settings.set(s);
   picklists.set(p);
@@ -115,10 +118,11 @@ export async function loadAll() {
   logs.set(l);
   projectLinks.set(pl);
   valueLinks.set(vl);
+  people.set(pe);
 }
 
 export async function createProject(project: Omit<Project, 'id'>) {
-  const created = await invoke<Project>('create_project', { project: { ...project, id: 0, category1_ids: project.category1_ids ?? [], category2_ids: project.category2_ids ?? [], category3_ids: project.category3_ids ?? [], category4_ids: project.category4_ids ?? [] } });
+  const created = await invoke<Project>('create_project', { project: { ...project, id: 0, category1_ids: project.category1_ids ?? [], category2_ids: project.category2_ids ?? [], category3_ids: project.category3_ids ?? [], category4_ids: project.category4_ids ?? [], members: project.members ?? [] } });
   const fresh = await invoke<Project[]>('get_projects');
   projects.set(fresh);
   return created;
@@ -225,7 +229,7 @@ export async function deleteValueLink(id: number) {
 }
 
 export async function createLog(log: Omit<Log, 'id' | 'start_date' | 'closed_date'>) {
-  const created = await invoke<Log>('create_log', { log: { ...log, id: 0, start_date: '', closed_date: null, project_id: log.project_id, category1_ids: log.category1_ids ?? [], category2_ids: log.category2_ids ?? [], category3_ids: log.category3_ids ?? [], category4_ids: log.category4_ids ?? [] } });
+  const created = await invoke<Log>('create_log', { log: { ...log, id: 0, start_date: '', closed_date: null, project_id: log.project_id, category1_ids: log.category1_ids ?? [], category2_ids: log.category2_ids ?? [], category3_ids: log.category3_ids ?? [], category4_ids: log.category4_ids ?? [], person_ids: log.person_ids ?? [] } });
   const fresh = await invoke<Log[]>('get_logs');
   logs.set(fresh);
   return created;
@@ -265,6 +269,26 @@ export async function moveLogDueDate(log: Log, dueDate: string) {
   } finally {
     logs.set(await invoke<Log[]>('get_logs'));
   }
+}
+
+// ── People ────────────────────────────────────────────────────────────────────
+// Changing a person never changes the position kept on their projects.
+
+export async function createPerson(person: Omit<Person, 'id'>): Promise<Person> {
+  const created = await invoke<Person>('create_person', { person: { ...person, id: 0 } });
+  people.set(await invoke<Person[]>('get_people'));
+  return created;
+}
+
+export async function updatePerson(person: Person) {
+  await invoke('update_person', { person });
+  people.set(await invoke<Person[]>('get_people'));
+}
+
+// Refused by the server while the person is on a project or assigned to a log.
+export async function deletePerson(id: number) {
+  await invoke('delete_person', { id });
+  people.set(await invoke<Person[]>('get_people'));
 }
 
 export async function deleteLog(id: number) {

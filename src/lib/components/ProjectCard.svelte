@@ -1,10 +1,12 @@
 <script lang="ts">
   import Badge from './Badge.svelte';
   import LinkChip from './LinkChip.svelte';
+  import EmailButton from './EmailButton.svelte';
   import { createEventDispatcher } from 'svelte';
-  import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText, compareLogs } from '../types';
-  import { selProject, searchTokens, searchActive, settings, logsHidden } from '../store';
-  import type { Log, Project, PicklistValue, ProjectLink, ValueLink } from '../types';
+  import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText, compareLogs, projectPath } from '../types';
+  import { selProject, searchTokens, searchActive, settings, logsHidden, people } from '../store';
+  import type { Log, Project, PicklistValue, ProjectLink, ValueLink, ProjectMember, Person } from '../types';
+  import { membersWithPeople, peopleByIds } from '../people';
   import { cardLinksOf } from '../links';
   import { sanitizeHtml } from '../sanitize';
   import { highlightSegments, highlightHtml } from '../search';
@@ -100,6 +102,17 @@
     category_3: $settings.category3_label, category_4: $settings.category4_label,
   } as Record<string, string>;
 
+  // People on the project, each with the position they had when added.
+  $: members = membersWithPeople(project.members ?? [], $people);
+  $: hasMembers = members.length > 0;
+
+  function memberTitle(member: ProjectMember, person: Person): string {
+    const lines = [`${person.name} — ${member.position || 'no position'} on this project since ${member.added_date}`];
+    if (person.position !== member.position) lines.push(`Position today: ${person.position || 'none'}`);
+    if (person.email) lines.push(person.email);
+    return lines.join('\n');
+  }
+
   $: tokens = filterable ? $searchTokens : [];
 
   // Closed points are collapsed by default and all expanded during a search
@@ -178,7 +191,7 @@
 
   <!-- Body: links first, then the logs table (hidden while folded). Sub-projects
        are outside, always visible. -->
-  {#if (hasLinks || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
+  {#if (hasLinks || hasMembers || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
     <div class="card-body">
       {#if hasLinks}
         <div class="links-panel">
@@ -201,6 +214,22 @@
         </div>
       {/if}
 
+      {#if hasMembers}
+        <div class="people-panel">
+          <svg class="people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="People">
+            <circle cx="8" cy="5.5" r="2.75" />
+            <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" />
+          </svg>
+          {#each members as { member, person } (person.id)}
+            <span class="person-chip" title={memberTitle(member, person)}>
+              <span class="person-name">{person.name}</span>
+              {#if member.position}<span class="person-pos">{member.position}</span>{/if}
+            </span>
+          {/each}
+          <EmailButton recipients={members.map(m => m.person)} subject={projectPath(project.id, allProjects)} what="this project" />
+        </div>
+      {/if}
+
       {#if showLogs && ownLogs.length > 0}
         <div class="log-table-wrap">
           <table class="log-table">
@@ -218,6 +247,7 @@
                 {@const badges = getCatBadges(log)}
                 {@const type = getLogType(log)}
                 {@const typeMeta = [type?.label, openSinceLabel(log)].filter(Boolean).join(' · ')}
+                {@const assignees = peopleByIds(log.person_ids ?? [], $people)}
                 <tr
                   class="log-row"
                   class:log-closed={log.is_closed}
@@ -229,6 +259,16 @@
                     <span class="log-title">{#each highlightSegments(log.title, tokens) as seg}{#if seg.hit}<mark class="search-hit">{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
                     {#if typeMeta}
                       <span class="log-type">{typeMeta}</span>
+                    {/if}
+                    {#if assignees.length > 0}
+                      <span class="log-people" title="Assigned to {assignees.map(p => p.name).join(', ')}">
+                        <svg class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                          <circle cx="8" cy="5.5" r="2.75" />
+                          <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" />
+                        </svg>
+                        <span class="log-people-names">{assignees.map(p => p.name).join(', ')}</span>
+                        <EmailButton recipients={assignees} subject={log.title} what="this log" label="" />
+                      </span>
                     {/if}
                     {#if badges.length > 0}
                       <div class="log-badges">
@@ -267,7 +307,7 @@
     </div>
   {/if}
 
-  {#if showLogs && ownLogs.length === 0 && !hasLinks && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
+  {#if showLogs && ownLogs.length === 0 && !hasLinks && !hasMembers && visibleSubProjects.length === 0 && !ancestorOnlyProjectIds.has(project.id)}
     {#if ownLogsTotal.length > 0}
       <p class="empty">No logs matching the filters.</p>
     {:else}
@@ -571,4 +611,35 @@
     min-width: 0;
   }
   .links-panel + .log-table-wrap { padding-top: 0; }
+
+  /* People row — under the links, above the logs: who is on the project, each
+     with the position they had when added. */
+  .people-panel {
+    padding: 8px 10px;
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .links-panel + .people-panel { padding-top: 0; }
+  .people-panel + .log-table-wrap { padding-top: 0; }
+  .people-icon { width: 14px; height: 14px; color: var(--text-muted); flex-shrink: 0; margin-right: 2px; }
+  .person-chip {
+    display: inline-flex; align-items: baseline; gap: 5px;
+    padding: 2px 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px; color: var(--text);
+    cursor: default; white-space: nowrap;
+  }
+  .person-name { font-weight: 600; }
+  .person-pos { font-size: 11px; color: var(--text-muted); }
+
+  .log-people {
+    display: flex; align-items: center; gap: 4px;
+    margin-top: 3px;
+    font-size: 11px; color: var(--text-muted);
+  }
+  .log-people-icon { width: 12px; height: 12px; flex-shrink: 0; }
+  .log-people-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 </style>

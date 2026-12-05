@@ -6,6 +6,7 @@
     { label: 'Calendar view', href: '/' },
     { label: 'Project view', href: '/projects' },
     { label: 'Templates', href: '/templates' },
+    { label: 'People', href: '/people' },
     { label: 'Settings', href: '/settings' },
   ];
 

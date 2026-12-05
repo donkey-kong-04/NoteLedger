@@ -79,7 +79,7 @@
 
   function openNewSubProject(e: CustomEvent<Project>) {
     const parent = e.detail;
-    editorProject = { id: 0, title: '', description: '', parent_id: parent.id, is_closed: false, is_template: true, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [] };
+    editorProject = { id: 0, title: '', description: '', parent_id: parent.id, is_closed: false, is_template: true, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], members: [] };
     showProjectEditor = true;
   }
 

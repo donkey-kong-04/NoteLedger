@@ -6,7 +6,7 @@ function project(id: number, extra: Partial<Project> = {}): Project {
   return {
     id, title: `P${id}`, description: '', parent_id: null, is_closed: false, is_template: false,
     date: '2026-01-01', start_date: null, end_date: null,
-    category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [],
+    category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], members: [],
     ...extra,
   };
 }

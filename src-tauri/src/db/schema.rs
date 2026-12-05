@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 14;
+pub const LATEST_VERSION: i64 = 15;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -318,6 +318,40 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             )?;
         }
         conn.execute_batch("PRAGMA user_version = 14;")?;
+    }
+
+    if version < 15 {
+        // People the user works with — a record for the user only, nothing is
+        // ever sent to them.
+        // - project_people: who is on a project. `position` is the person's
+        //   position when they were added (a snapshot: later changes to the
+        //   person don't rewrite it), `added_date` the day they were added.
+        // - log_people: who a log is assigned to (any number of people).
+        // No ON DELETE CASCADE on person_id: a person still on a project or a
+        // log can't be deleted (people_repo::delete explains why first).
+        conn.execute_batch("
+            CREATE TABLE IF NOT EXISTS people (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                name     TEXT NOT NULL,
+                email    TEXT NOT NULL DEFAULT '',
+                position TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS project_people (
+                project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                person_id  INTEGER NOT NULL REFERENCES people(id),
+                position   TEXT NOT NULL DEFAULT '',
+                added_date TEXT NOT NULL,
+                PRIMARY KEY (project_id, person_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_project_people_person ON project_people(person_id);
+            CREATE TABLE IF NOT EXISTS log_people (
+                log_id    INTEGER NOT NULL REFERENCES logs(id) ON DELETE CASCADE,
+                person_id INTEGER NOT NULL REFERENCES people(id),
+                PRIMARY KEY (log_id, person_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_log_people_person ON log_people(person_id);
+            PRAGMA user_version = 15;
+        ")?;
     }
 
     Ok(())
