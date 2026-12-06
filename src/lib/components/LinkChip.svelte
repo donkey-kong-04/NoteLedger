@@ -1,17 +1,16 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import { CAT_COLORS, openLink } from '../types';
+  import { openLink } from '../types';
 
   export let label: string;
   export let url: string;
-  // A category value link takes its category's color; a project link the accent color.
+  // Set for a category value link: plain grey (no category color — categories
+  // are for filtering, and colors draw the eye). A project link has accent text.
   export let catType: string | null = null;
   // Hover text; the URL when empty.
   export let title: string = '';
 
   const dispatch = createEventDispatcher<{ edit: void }>();
-
-  $: cat = catType ? CAT_COLORS[catType] : null;
 
   function open() {
     openLink(url).catch(e => console.error('openLink failed:', e, url));
@@ -19,8 +18,7 @@
 </script>
 
 <div class="link-row">
-  <button class="link-card" class:cat={!!cat}
-    style={cat ? `--link-c: ${cat.hex}; --link-rgb: ${cat.rgb};` : undefined}
+  <button class="link-card" class:cat={!!catType}
     title={title || url}
     on:click|stopPropagation={open}>
     <svg class="link-icon" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -55,18 +53,16 @@
     border-color: var(--accent);
   }
 
-  /* Category value link: highlighted in its category color — tinted
-     background and a solid left bar (like the calendar cards), plain text so
-     it reads well on any tint and stays distinct from a project link. */
+  /* Category value link: plain grey, like the category chips (since 1.0.23;
+     tinted in its category color until then). The grey background and plain
+     text keep it distinct from a project link (accent text, plain surface). */
   .link-card.cat {
-    background: rgba(var(--link-rgb), 0.18);
-    border-color: rgba(var(--link-rgb), 0.55);
-    border-left: 3px solid var(--link-c);
-    padding-left: 4px;
+    background: var(--surface-2);
+    border-color: var(--border);
   }
   .link-card.cat:hover {
-    background: rgba(var(--link-rgb), 0.3);
-    border-color: var(--link-c);
+    background: var(--surface-hover);
+    border-color: var(--text-muted);
   }
 
   .link-icon {
@@ -81,7 +77,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     min-width: 0;
   }
-  .link-card.cat .link-icon { color: var(--link-c); }
+  .link-card.cat .link-icon { color: var(--text-muted); }
   .link-card.cat .link-card-label { color: var(--text); }
 
   .link-action {

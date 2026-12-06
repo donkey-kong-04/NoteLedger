@@ -1,8 +1,7 @@
 <script lang="ts">
-  import Badge from './Badge.svelte';
   import LinkChip from './LinkChip.svelte';
   import EmailButton from './EmailButton.svelte';
-  import LogTable from './LogTable.svelte';
+  import LogList from './LogList.svelte';
   import { createEventDispatcher } from 'svelte';
   import { compareLogs, projectPath } from '../types';
   import { selProject, searchTokens, settings, logsHidden, people, closedSideShown, toggleClosedSide } from '../store';
@@ -30,7 +29,7 @@
   // Project view: the closed logs go on the right of the open ones, in a side
   // that is collapsed by default and shown while any filter is active (see
   // closedSideShown in the store). Off on the Templates page, where closed
-  // logs stay in the same table, after the open ones.
+  // logs stay in the same list, after the open ones.
   export let closedApart: boolean = false;
   export let logTypes: PicklistValue[];
   export let cat1Vals: PicklistValue[];
@@ -143,7 +142,7 @@
         </button>
       {/if}
       {#each projectCatBadges as badge}
-        <Badge label={badge.val.label} catType={badge.catType} selected={true} clickable={false} size="sm" />
+        <span class="cat-chip" title="{catLabels[badge.catType]}: {badge.val.label}">{badge.val.label}</span>
       {/each}
     </div>
     {#if project.is_closed}
@@ -215,26 +214,27 @@
         <div class="logs-area">
           <div class="logs-side">
             {#if openLogs.length > 0}
-              <LogTable logs={openLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
+              <LogList logs={openLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
             {:else}
               <p class="side-empty">{openCount === 0 ? 'No open logs.' : 'No open logs matching the filters.'}</p>
             {/if}
           </div>
           {#if closedLogs.length > 0}
-            {@const label = closedShown ? 'Hide closed logs' : `Show ${closedLogs.length} closed log${closedLogs.length > 1 ? 's' : ''}`}
-            <button class="closed-handle" class:shown={closedShown} on:click={() => toggleClosedSide(project.id)}
-              title={label} aria-label={label} aria-expanded={closedShown}>
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d={closedShown ? 'M2.5 2.5L6 6l-3.5 3.5M6.5 2.5L10 6l-3.5 3.5' : 'M9.5 2.5L6 6l3.5 3.5M5.5 2.5L2 6l3.5 3.5'}/>
-              </svg>
-              <span class="handle-count">{closedLogs.length}</span>
-              <span class="handle-label">closed</span>
-            </button>
-            {#if closedShown}
-              <div class="logs-side">
-                <LogTable logs={closedLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
-              </div>
-            {/if}
+            {@const plural = closedLogs.length > 1 ? 's' : ''}
+            {@const label = closedShown ? 'Hide closed logs' : `Show ${closedLogs.length} closed log${plural}`}
+            <div class="logs-side closed-side" class:shown={closedShown}>
+              <button class="closed-toggle" on:click={() => toggleClosedSide(project.id)}
+                title={label} aria-expanded={closedShown}>
+                <svg class="closed-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" />
+                </svg>
+                <span><span class="closed-count">{closedLogs.length}</span> closed log{plural}</span>
+                <span class="closed-action">{closedShown ? 'Hide' : 'Show'}</span>
+              </button>
+              {#if closedShown}
+                <LogList logs={closedLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
+              {/if}
+            </div>
           {/if}
         </div>
       {/if}
@@ -341,6 +341,18 @@
     flex: 1; min-width: 0;
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   }
+  /* The project's category values: plain grey chips, like the ones on the log
+     cards — category colors draw the eye, and categories are here for
+     filtering, not focus. (Colors stay where values are picked: filters,
+     editors, Settings.) */
+  .cat-chip {
+    padding: 1px 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 11px; font-weight: 500; line-height: 15px; color: var(--text);
+    white-space: nowrap; cursor: default;
+  }
   .project-title {
     font-size: 13px; font-weight: 700;
     color: var(--text); cursor: pointer;
@@ -423,12 +435,14 @@
   }
   .type-option:hover { background: rgba(255,255,255,0.15); }
 
-  /* Logs: the open logs table on the left; on the Project view, the closed
-     logs table on the right (half each), behind the "closed" handle between
-     them — at the right edge while collapsed. Nothing here may clip, so the
-     tables' rounded corners work. */
+  /* Logs: the open logs list on the left; on the Project view, when the
+     project has closed logs, a closed column on the right (half each). The
+     closed column always takes its half: folded, it is an empty dashed area
+     with its toggle at the top (the whole area toggles); unfolded, the closed
+     logs show in it. Nothing here may clip, so the log cards' shadows and
+     rounded corners show. */
   .logs-area {
-    display: flex; gap: 8px;
+    display: flex; gap: 10px;
     padding: 8px 10px;
     box-sizing: border-box;
     min-width: 0;
@@ -439,25 +453,32 @@
     margin: 0; padding: 6px 0;
   }
 
-  .closed-handle {
-    flex: 0 0 auto;
-    width: 24px; box-sizing: border-box;
-    display: flex; flex-direction: column; align-items: center; gap: 5px;
-    padding: 7px 0;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+  .closed-side {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 4px;
+    border: 1px dashed color-mix(in srgb, var(--text-muted) 45%, transparent);
+    border-radius: 8px;
+    box-sizing: border-box;
+  }
+  .closed-toggle {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; box-sizing: border-box;
+    padding: 4px 8px;
+    background: none; border: none; border-radius: 5px;
     color: var(--text-muted);
-    cursor: pointer; font-family: inherit;
-    transition: color 0.15s, border-color 0.15s;
+    font-family: inherit; font-size: 12px; font-weight: 500; text-align: left;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
   }
-  .closed-handle:hover { color: var(--text); border-color: var(--accent-muted); }
-  .handle-count { font-size: 11px; font-weight: 700; line-height: 1; }
-  .handle-label {
-    writing-mode: vertical-rl;
-    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
-    white-space: nowrap;
-  }
+  /* Folded: the toggle fills the column, its text at the top. */
+  .closed-side:not(.shown) .closed-toggle { flex: 1; align-items: flex-start; }
+  .closed-side:not(.shown) .closed-chevron { margin-top: 3px; }
+  .closed-toggle:hover { color: var(--text); background: var(--surface-2); }
+  .closed-chevron { width: 10px; height: 10px; flex-shrink: 0; transition: transform 0.15s; }
+  .closed-side.shown .closed-chevron { transform: rotate(90deg); }
+  .closed-count { font-weight: 700; color: var(--text); }
+  .closed-action { margin-left: auto; font-size: 11px; }
+  .closed-toggle:hover .closed-action { color: var(--accent); }
 
   .empty {
     font-size: 12px; color: var(--text-muted);
@@ -470,7 +491,7 @@
     flex-direction: column;
   }
 
-  /* Links panel — above the logs table: a row of category links, then a row
+  /* Links panel — above the logs: a row of category links, then a row
      of the project's own links; each row full-width, wrapping */
   .links-panel {
     padding: 8px 10px;
