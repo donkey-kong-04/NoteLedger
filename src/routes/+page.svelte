@@ -505,7 +505,10 @@
                           title={logTooltip(log, $people)}
                           on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'log', log })}
                           on:click={() => onLogClick(log)}
-                        >{log.title}</button>
+                        ><!-- Assigned to someone: people icon before the title
+                              (same icon as the Project view log cards; names in the tooltip). -->{#if log.person_ids?.length}<svg
+                            class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-label="Assigned"
+                          ><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" /></svg>{/if}{log.title}</button>
                       {/each}
                     </div>
                   {/each}
@@ -895,6 +898,11 @@
   }
   .card-log + .card-log { border-top: 1px solid var(--chip-line); padding-top: 5px; }
   .card-log:hover { background: var(--chip-hover); }
+  /* Inline, so a wrapped title flows under it; due-date color like the title. */
+  .log-people-icon {
+    display: inline-block; width: 12px; height: 12px;
+    margin-right: 4px; vertical-align: -1px;
+  }
 
   /* Due-date colors (log titles and the header legend). */
   .due-red    { color: var(--due-red); }
