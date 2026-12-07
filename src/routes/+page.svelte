@@ -8,7 +8,7 @@
   import { peopleByIds } from '$lib/people';
   import { computeVisibility, displayedProjectIds } from '$lib/filters';
   import { densityStyle } from '$lib/density';
-  import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, monthWeeks, shownWeeks, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
+  import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, weeksBetween, shownWeeks, groupWeeksByMonth, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
 
   $: isDark = $settings.dark_mode;
   $: pageDensityStyle = densityStyle($settings.density);
@@ -80,37 +80,42 @@
   $: showWeekends = showWeekendsPref || hasWeekendProjects;
   $: cols = showWeekends ? 7 : 5;
 
-  // ── Months shown ──────────────────────────────────────────────────────────
-  // All months are stacked in one scrolling list, from the current week to
-  // next month (or the latest project date, if later). The past only shows
-  // where projects are: empty past weeks — even of the current month — and
-  // empty past months are hidden.
+  // ── Weeks shown ───────────────────────────────────────────────────────────
+  // One continuous list of full weeks (a week is always one row, whichever
+  // months its days belong to), from the current week to the end of next
+  // month (or of the latest project date's month, if later). The past only
+  // shows where projects are: empty past weeks are hidden. Weeks are grouped
+  // under month titles: a week goes under the month of its last visible day,
+  // so each title sits right above the row where that month starts.
   const now = new Date();
   const todayKey = dateKey(now);
   // The current week (Monday–Sunday) is highlighted across the grid.
   const weekStartKey = dateKey(mondayOf(now));
   const weekEndKey = dateKey(addDays(mondayOf(now), 6));
   const currentIndex = monthIndexOf(now);
+  const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
   $: datedKeys = new Set(calendarProjects.map(p => p.date));
-  $: datedIndexes = [...datedKeys].map(monthIndexOfKey).filter(Number.isFinite);
-  // The current week may start in the previous month.
-  $: firstIndex = Math.min(monthIndexOf(mondayOf(now)), ...datedIndexes);
-  $: lastIndex = Math.max(currentIndex + 1, ...datedIndexes);
+  $: validKeys = [...datedKeys].filter(k => DATE_KEY.test(k)).sort();
+  $: firstKey = validKeys.length && validKeys[0] < weekStartKey ? validKeys[0] : weekStartKey;
+  $: lastIndex = Math.max(currentIndex + 1, ...validKeys.map(monthIndexOfKey));
+  $: lastDay = (({ year, month }) => new Date(year, month + 1, 0))(fromMonthIndex(lastIndex));
 
-  $: months = Array.from({ length: lastIndex - firstIndex + 1 }, (_, i) => {
-    const index = firstIndex + i;
+  $: months = groupWeeksByMonth(
+    // Visible columns only.
+    shownWeeks(weeksBetween(parseDateKey(firstKey), lastDay), weekStartKey, datedKeys).map(w => w.slice(0, cols))
+  ).map(({ index, weeks }) => {
     const { year, month } = fromMonthIndex(index);
-    return {
-      index, month,
-      label: new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-      // Visible columns only; with weekends hidden, a week whose only days in
-      // this month fall on the weekend has nothing to show and is dropped.
-      weeks: shownWeeks(monthWeeks(year, month), month, weekStartKey, datedKeys)
-        .map(w => w.slice(0, cols))
-        .filter(w => w.some(d => d.getMonth() === month)),
-    };
-  }).filter(m => m.weeks.length > 0);
+    return { index, weeks, label: new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) };
+  });
+
+  // A day shows its month too ("Dec 1") on the 1st and in a block's first
+  // cell, so a row spanning two months reads clearly.
+  function dayLabel(day: Date, firstOfBlock: boolean): string {
+    return day.getDate() === 1 || firstOfBlock
+      ? day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : String(day.getDate());
+  }
 
   let mainEl: HTMLElement;
   let weekdayEl: HTMLElement;
@@ -135,10 +140,19 @@
     });
   }
 
-  // Scrolls so the month starts right under the sticky weekday header.
+  // Scrolls so the month block (or the first one after it, when it has no
+  // weeks shown) starts right under the sticky weekday header.
   function scrollToMonth(index: number, behavior: ScrollBehavior) {
-    const section = mainEl?.querySelector<HTMLElement>(`section[data-month="${index}"]`);
+    const section = [...(mainEl?.querySelectorAll<HTMLElement>('section[data-month]') ?? [])]
+      .find(s => Number(s.dataset.month) >= index);
     if (section) mainEl.scrollTo({ top: section.offsetTop - weekdayEl.offsetHeight, behavior });
+  }
+
+  // Opens on the current month's block — or on the current week's, when that
+  // week sits under the previous month (its last visible day is still in it).
+  function initialMonthIndex(): number {
+    const weekBlock = months.find(m => m.weeks.some(w => dateKey(w[0]) === weekStartKey));
+    return Math.min(currentIndex, weekBlock?.index ?? currentIndex);
   }
 
   // "This week" button: scrolls the current week to the middle of the view
@@ -166,7 +180,7 @@
   onMount(async () => {
     await loadAll();
     await tick();
-    scrollToMonth(currentIndex, 'auto');
+    scrollToMonth(initialMonthIndex(), 'auto');
     initialScrollDone = true;
   });
 
@@ -175,8 +189,8 @@
   // swallow (Windows). A press anywhere on a project card (but its + button)
   // only becomes a drag past a few pixels, so a plain click still opens the
   // log editor or the Project view. Weekdays are the drop targets — weekends
-  // (styled as read-only) and other months' blank cells are not. Dragging
-  // near the top/bottom edge scrolls, to reach other months.
+  // (styled as read-only) are not. Dragging near the top/bottom edge
+  // scrolls, to reach other weeks.
   const DRAG_START_PX = 5;
   const EDGE_PX = 56;
 
@@ -455,67 +469,63 @@
       <section class="month" data-month={m.index}>
         <h2 class="month-title" class:current={m.index === currentIndex}>{m.label}</h2>
         <div class="month-grid">
-          {#each m.weeks as week}
-            {#each week as day}
-              <!-- Days of other months stay blank: they belong to their own month block. -->
-              {#if day.getMonth() === m.month}
-                {@const key = dateKey(day)}
-                {@const weekend = isWeekend(day)}
-                {@const currentWeek = key >= weekStartKey && key <= weekEndKey}
-                <div
-                  class="day" class:weekend class:current-week={currentWeek} class:today={key === todayKey}
-                  class:flash={flashWeek && currentWeek}
-                  class:drop-target={dropKey === key}
-                  data-date={key}
-                  data-drop={weekend ? null : key}
-                >
-                  <span class="day-num">{day.getDate()}</span>
-                  {#each cardsByDate.get(key) ?? [] as card (card.project.id)}
-                    <!-- One card per project: its path on top (click: Project view; +: new
-                         log in it), then its open logs, whatever their due date (click to
-                         edit; titles colored by due date). Drag the card to move the
-                         project. Right-click moves by weeks: a log row → that log, the
-                         rest of the card → the project. -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
-                    <div
-                      class="project-card"
-                      class:overdue={key < todayKey}
-                      class:dragging={card.project.id === draggingId}
-                      on:pointerdown={e => onCardPointerDown(e, card.project)}
-                      on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'project', project: card.project })}
-                    >
-                      <div class="card-head">
-                        <button
-                          class="card-project"
-                          title="Open {card.path} in the Project view&#10;Drag to move the project · right-click to move it by weeks"
-                          on:click={() => openProjectView(card.project.id)}
-                        >{card.path}</button>
-                        {#if !$logsHidden}
-                        <button
-                          class="card-add" title="New log in {card.path}" aria-label="New log in {card.path}"
-                          on:pointerdown={e => e.stopPropagation()}
-                          on:click={() => openNewLog(card.project.id)}
-                        >+</button>
-                        {/if}
-                      </div>
-                      <!-- Screen-sharing mode (tray icon): project names only. -->
-                      {#each $logsHidden ? [] : card.logs as log (log.id)}
-                        <button
-                          class="card-log {dueClass(log)}"
-                          title={logTooltip(log, $people)}
-                          on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'log', log })}
-                          on:click={() => onLogClick(log)}
-                        ><!-- Assigned to someone: people icon before the title
-                              (same icon as the Project view log cards; names in the tooltip). -->{#if log.person_ids?.length}<svg
-                            class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-label="Assigned"
-                          ><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" /></svg>{/if}{log.title}</button>
-                      {/each}
+          {#each m.weeks as week, wi}
+            <!-- Full weeks: every day shows, whichever month it's in. -->
+            {#each week as day, di}
+              {@const key = dateKey(day)}
+              {@const weekend = isWeekend(day)}
+              {@const currentWeek = key >= weekStartKey && key <= weekEndKey}
+              <div
+                class="day" class:weekend class:current-week={currentWeek} class:today={key === todayKey}
+                class:flash={flashWeek && currentWeek}
+                class:drop-target={dropKey === key}
+                data-date={key}
+                data-drop={weekend ? null : key}
+              >
+                <span class="day-num">{dayLabel(day, wi === 0 && di === 0)}</span>
+                {#each cardsByDate.get(key) ?? [] as card (card.project.id)}
+                  <!-- One card per project: its path on top (click: Project view; +: new
+                       log in it), then its open logs, whatever their due date (click to
+                       edit; titles colored by due date). Drag the card to move the
+                       project. Right-click moves by weeks: a log row → that log, the
+                       rest of the card → the project. -->
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    class="project-card"
+                    class:overdue={key < todayKey}
+                    class:dragging={card.project.id === draggingId}
+                    on:pointerdown={e => onCardPointerDown(e, card.project)}
+                    on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'project', project: card.project })}
+                  >
+                    <div class="card-head">
+                      <button
+                        class="card-project"
+                        title="Open {card.path} in the Project view&#10;Drag to move the project · right-click to move it by weeks"
+                        on:click={() => openProjectView(card.project.id)}
+                      >{card.path}</button>
+                      {#if !$logsHidden}
+                      <button
+                        class="card-add" title="New log in {card.path}" aria-label="New log in {card.path}"
+                        on:pointerdown={e => e.stopPropagation()}
+                        on:click={() => openNewLog(card.project.id)}
+                      >+</button>
+                      {/if}
                     </div>
-                  {/each}
-                </div>
-              {:else}
-                <div class="day blank"></div>
-              {/if}
+                    <!-- Screen-sharing mode (tray icon): project names only. -->
+                    {#each $logsHidden ? [] : card.logs as log (log.id)}
+                      <button
+                        class="card-log {dueClass(log)}"
+                        title={logTooltip(log, $people)}
+                        on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'log', log })}
+                        on:click={() => onLogClick(log)}
+                      ><!-- Assigned to someone: people icon before the title
+                            (same icon as the Project view log cards; names in the tooltip). -->{#if log.person_ids?.length}<svg
+                          class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-label="Assigned"
+                        ><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" /></svg>{/if}{log.title}</button>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
             {/each}
           {/each}
         </div>
@@ -804,7 +814,6 @@
     min-width: 0;
     transition: background 0.1s, border-color 0.1s;
   }
-  .day.blank { background: none; border-color: transparent; }
   .day.weekend { background: var(--weekend-bg); }
   .day.weekend .day-num { color: var(--weekend-text); }
   /* The current week stands out: accent tint + border on all its days
@@ -931,6 +940,5 @@
 
   .page.dragging, .page.dragging :global(*) { cursor: grabbing !important; }
   .page.dragging .day.weekend,
-  .page.dragging .day.weekend :global(*),
-  .page.dragging .day.blank { cursor: not-allowed !important; }
+  .page.dragging .day.weekend :global(*) { cursor: not-allowed !important; }
 </style>

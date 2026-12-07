@@ -45,11 +45,10 @@ export function nextWeekday(key: string, dow: number): string {
   return dateKey(addDays(d, ((dow - d.getDay() + 7) % 7) || 7));
 }
 
-/** Monday–Sunday dates of every week that touches the month (month is 0-based). */
-export function monthWeeks(year: number, month: number): Date[][] {
-  const last = new Date(year, month + 1, 0);
+/** Monday–Sunday dates of every week from the week of `from` to the week of `to`. */
+export function weeksBetween(from: Date, to: Date): Date[][] {
   const weeks: Date[][] = [];
-  for (let mon = mondayOf(new Date(year, month, 1)); mon <= last; mon = addDays(mon, 7)) {
+  for (let mon = mondayOf(from); mon <= to; mon = addDays(mon, 7)) {
     weeks.push(Array.from({ length: 7 }, (_, i) => addDays(mon, i)));
   }
   return weeks;
@@ -70,14 +69,29 @@ export function fromMonthIndex(index: number): { year: number; month: number } {
 }
 
 /**
- * Weeks of a month block worth showing: the current week (starting on
- * `weekStart`, a Monday key) and later ones, plus past weeks with something
- * dated on one of this month's days. Empty past weeks are hidden — nothing
- * gets planned in the past.
+ * Weeks worth showing: the current week (starting on `weekStart`, a Monday
+ * key) and later ones, plus past weeks with something dated on one of their
+ * days. Empty past weeks are hidden — nothing gets planned in the past.
  */
-export function shownWeeks(weeks: Date[][], month: number, weekStart: string, datedKeys: Set<string>): Date[][] {
-  return weeks.filter(w =>
-    dateKey(w[0]) >= weekStart || w.some(d => d.getMonth() === month && datedKeys.has(dateKey(d))));
+export function shownWeeks(weeks: Date[][], weekStart: string, datedKeys: Set<string>): Date[][] {
+  return weeks.filter(w => dateKey(w[0]) >= weekStart || w.some(d => datedKeys.has(dateKey(d))));
+}
+
+/**
+ * Splits a list of weeks (in order, each cut to its visible days) into month
+ * blocks. Weeks are never split: a week goes under the month of its last
+ * visible day, so a month's title sits right above the row where that month
+ * starts, and a week spanning two months stays one row.
+ */
+export function groupWeeksByMonth(weeks: Date[][]): { index: number; weeks: Date[][] }[] {
+  const blocks: { index: number; weeks: Date[][] }[] = [];
+  for (const week of weeks) {
+    const index = monthIndexOf(week[week.length - 1]);
+    const last = blocks[blocks.length - 1];
+    if (last?.index === index) last.weeks.push(week);
+    else blocks.push({ index, weeks: [week] });
+  }
+  return blocks;
 }
 
 /** Groups items by a 'YYYY-MM-DD' key. */

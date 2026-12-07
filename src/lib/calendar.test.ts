@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Log, PicklistValue } from './types';
-import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, nextWeekday, monthWeeks, shownWeeks, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
+import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, nextWeekday, weeksBetween, shownWeeks, groupWeeksByMonth, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from './calendar';
 
 describe('dateKey', () => {
   it('formats local dates as YYYY-MM-DD', () => {
@@ -36,25 +36,28 @@ describe('parseDateKey / isWeekend', () => {
   });
 });
 
-describe('monthWeeks', () => {
-  it('returns Monday–Sunday rows covering the month', () => {
-    const weeks = monthWeeks(2026, 9); // October 2026 starts on a Thursday
-    expect(weeks).toHaveLength(5);
+describe('weeksBetween', () => {
+  it('returns full Monday–Sunday rows, across month boundaries', () => {
+    const weeks = weeksBetween(new Date(2026, 9, 1), new Date(2026, 10, 30)); // Thu Oct 1 → Mon Nov 30
+    expect(weeks).toHaveLength(10);
     expect(weeks.every(w => w.length === 7)).toBe(true);
-    expect(dateKey(weeks[0][0])).toBe('2026-09-28');
-    expect(dateKey(weeks[4][6])).toBe('2026-11-01');
     expect(weeks.every(w => w[0].getDay() === 1 && w[6].getDay() === 0)).toBe(true);
+    expect(dateKey(weeks[0][0])).toBe('2026-09-28');
+    expect(dateKey(weeks[9][0])).toBe('2026-11-30');
+    expect(dateKey(weeks[9][6])).toBe('2026-12-06');
   });
 
-  it('includes the week of a Sunday 1st', () => {
-    const weeks = monthWeeks(2026, 1); // February 2026 starts on a Sunday
-    expect(dateKey(weeks[0][0])).toBe('2026-01-26');
+  it('lists each week once, with no gaps', () => {
+    const weeks = weeksBetween(new Date(2026, 11, 7), new Date(2027, 0, 31));
+    for (let i = 1; i < weeks.length; i++) {
+      expect(dateKey(weeks[i][0])).toBe(dateKey(addDays(weeks[i - 1][0], 7)));
+    }
+  });
+
+  it('includes the week of a Sunday end date', () => {
+    const weeks = weeksBetween(new Date(2026, 0, 26), new Date(2026, 1, 1)); // Mon → Sun Feb 1
+    expect(weeks).toHaveLength(1);
     expect(dateKey(weeks[0][6])).toBe('2026-02-01');
-    expect(dateKey(weeks[weeks.length - 1][5])).toBe('2026-02-28');
-  });
-
-  it('adds a sixth row when the month needs it', () => {
-    expect(monthWeeks(2026, 2)).toHaveLength(6); // March 2026: Sun 1st → Tue 31st
   });
 });
 
@@ -132,23 +135,58 @@ describe('nextWeekday', () => {
 });
 
 describe('shownWeeks', () => {
-  const october = monthWeeks(2026, 9); // rows start Sep 28, Oct 5, 12, 19, 26
+  const weeks = weeksBetween(new Date(2026, 8, 28), new Date(2026, 10, 1)); // rows start Sep 28, Oct 5, 12, 19, 26
   const weekStart = '2026-10-12'; // current week: Mon 12 – Sun 18 Oct
-  const mondays = (weeks: Date[][]) => weeks.map(w => dateKey(w[0]));
+  const mondays = (ws: Date[][]) => ws.map(w => dateKey(w[0]));
 
   it('keeps the current and future weeks, hides empty past ones', () => {
-    expect(mondays(shownWeeks(october, 9, weekStart, new Set()))).toEqual(['2026-10-12', '2026-10-19', '2026-10-26']);
+    expect(mondays(shownWeeks(weeks, weekStart, new Set()))).toEqual(['2026-10-12', '2026-10-19', '2026-10-26']);
   });
 
-  it('keeps a past week with a due date in it (weekends included)', () => {
-    const due = new Set(['2026-10-11']); // last week's Sunday
-    expect(mondays(shownWeeks(october, 9, weekStart, due))).toEqual(['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']);
+  it('keeps a past week with a project in it (weekends included)', () => {
+    const dated = new Set(['2026-10-11']); // last week's Sunday
+    expect(mondays(shownWeeks(weeks, weekStart, dated))).toEqual(['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']);
   });
 
-  it("ignores a due date on the other month's part of a shared week", () => {
-    const due = new Set(['2026-09-29']); // Tuesday of the Sep 28 row, but September's day
-    expect(mondays(shownWeeks(october, 9, weekStart, due))).not.toContain('2026-09-28');
-    expect(mondays(shownWeeks(monthWeeks(2026, 8), 8, weekStart, due))).toContain('2026-09-28');
+  it('keeps a past week spanning two months, whichever month its project is in', () => {
+    expect(mondays(shownWeeks(weeks, weekStart, new Set(['2026-09-29'])))).toContain('2026-09-28'); // September's day
+    expect(mondays(shownWeeks(weeks, weekStart, new Set(['2026-10-02'])))).toContain('2026-09-28'); // October's day
+  });
+});
+
+describe('groupWeeksByMonth', () => {
+  const blocks = (ws: Date[][]) => groupWeeksByMonth(ws).map(b => ({
+    month: fromMonthIndex(b.index).month, mondays: b.weeks.map(w => dateKey(w[0])),
+  }));
+
+  it('never splits a week: it goes under the month of its last visible day', () => {
+    // Nov 30 – Dec 6 2026: one row, under December (where December starts)
+    const weeks = weeksBetween(new Date(2026, 10, 16), new Date(2026, 11, 13));
+    expect(blocks(weeks)).toEqual([
+      { month: 10, mondays: ['2026-11-16', '2026-11-23'] },
+      { month: 11, mondays: ['2026-11-30', '2026-12-07'] },
+    ]);
+    expect(groupWeeksByMonth(weeks).flatMap(b => b.weeks)).toHaveLength(weeks.length);
+  });
+
+  it('follows the visible columns: a month starting on a weekend', () => {
+    // Aug 1 2026 is a Saturday: the Jul 27 row ends in August with weekends, in July without.
+    const weeks = weeksBetween(new Date(2026, 6, 20), new Date(2026, 7, 9));
+    expect(blocks(weeks)).toEqual([
+      { month: 6, mondays: ['2026-07-20'] },
+      { month: 7, mondays: ['2026-07-27', '2026-08-03'] },
+    ]);
+    expect(blocks(weeks.map(w => w.slice(0, 5)))).toEqual([
+      { month: 6, mondays: ['2026-07-20', '2026-07-27'] },
+      { month: 7, mondays: ['2026-08-03'] },
+    ]);
+  });
+
+  it('crosses years and skips months with no week shown', () => {
+    const weeks = [...weeksBetween(new Date(2026, 8, 7), new Date(2026, 8, 13)), ...weeksBetween(new Date(2026, 11, 28), new Date(2027, 0, 10))];
+    expect(groupWeeksByMonth(weeks).map(b => fromMonthIndex(b.index))).toEqual([
+      { year: 2026, month: 8 }, { year: 2027, month: 0 },
+    ]);
   });
 });
 
