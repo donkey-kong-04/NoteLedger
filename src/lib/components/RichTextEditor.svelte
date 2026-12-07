@@ -95,8 +95,50 @@
     syncValue();
   }
 
+  // A background pasted from another app (Outlook, Word, a web page) often
+  // sits on the <p>, <div>, <td>… around the text. WebKit's removeFormat
+  // (Mac) clears it, but Chromium's (WebView2 on Windows) only clears inline
+  // ones and leaves block backgrounds in place. So after removeFormat, every
+  // element holding selected text — its ancestors included — loses its
+  // background too. On Windows a partial selection inside a highlighted block
+  // therefore clears the whole block's highlight; WebKit has already split
+  // the block's background off the unselected text, so on Mac only the
+  // selection loses it.
+  const BACKGROUND_PROPS = ['background', 'background-color', 'background-image'];
+
+  // True when the selection covers some of el's text, or all of el (an empty
+  // cell, an image). The half of a span that removeFormat split off, which
+  // only touches the selection at its edge, doesn't count.
+  function isSelected(range: Range, el: Element): boolean {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, r) <= 0;
+    const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, r) >= 0;
+    if (startsBefore && endsAfter) return true;
+    // Shrink r to the overlap (it collapses if there is none).
+    if (!startsBefore) r.setStart(range.startContainer, range.startOffset);
+    if (!endsAfter) r.setEnd(range.endContainer, range.endOffset);
+    return r.toString() !== '';
+  }
+
+  function clearBackgrounds() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (range.collapsed || !editor.contains(range.commonAncestorContainer)) return;
+    editor.querySelectorAll<HTMLElement>('[style]').forEach(el => {
+      if (!isSelected(range, el)) return;
+      BACKGROUND_PROPS.forEach(p => el.style.removeProperty(p));
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+    });
+  }
+
   function clearFormat() {
-    exec('removeFormat');
+    editor.focus();
+    document.execCommand('removeFormat');
+    clearBackgrounds();
+    syncValue();
+    updateActive();
   }
 
   function insertTable(rows: number, cols: number) {
