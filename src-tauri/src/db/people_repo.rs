@@ -38,8 +38,6 @@ pub fn insert(conn: &Connection, person: &Person) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
-/// Changes the person only. The position kept on each of their projects (the
-/// one they had when added) is deliberately left as it was.
 pub fn update(conn: &Connection, person: &Person) -> Result<()> {
     let (name, email, position) = cleaned(person)?;
     conn.execute(

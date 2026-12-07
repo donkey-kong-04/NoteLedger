@@ -167,7 +167,7 @@
       await createProject({
         title: trimmed, description: '', parent_id: null,
         is_closed: false, is_template: false, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null,
-        category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], members: [],
+        category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], person_ids: [],
       });
       projectError = '';
     } catch (e: any) { projectError = String(e); }

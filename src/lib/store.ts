@@ -152,7 +152,7 @@ export async function loadAll() {
 }
 
 export async function createProject(project: Omit<Project, 'id'>) {
-  const created = await invoke<Project>('create_project', { project: { ...project, id: 0, category1_ids: project.category1_ids ?? [], category2_ids: project.category2_ids ?? [], category3_ids: project.category3_ids ?? [], category4_ids: project.category4_ids ?? [], members: project.members ?? [] } });
+  const created = await invoke<Project>('create_project', { project: { ...project, id: 0, category1_ids: project.category1_ids ?? [], category2_ids: project.category2_ids ?? [], category3_ids: project.category3_ids ?? [], category4_ids: project.category4_ids ?? [], person_ids: project.person_ids ?? [] } });
   const fresh = await invoke<Project[]>('get_projects');
   projects.set(fresh);
   return created;
@@ -302,7 +302,6 @@ export async function moveLogDueDate(log: Log, dueDate: string) {
 }
 
 // ── People ────────────────────────────────────────────────────────────────────
-// Changing a person never changes the position kept on their projects.
 
 export async function createPerson(person: Omit<Person, 'id'>): Promise<Person> {
   const created = await invoke<Person>('create_person', { person: { ...person, id: 0 } });

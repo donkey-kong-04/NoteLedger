@@ -15,7 +15,7 @@ Logs can be grouped inside **Projects**. A project can be nested inside another 
 
 **Category values can carry links** (e.g. a client's SharePoint, an application's wiki): a value's links show on the card of every project that has the value — itself or through a parent project, so a value set on a top project shows its links on every sub-project too (since 1.0.17) — shown as grey link cards (in the category color until 1.0.23) — defined once, visible on every project concerned (see [`category_value_links`](#table-category_value_links)).
 
-**People** (since 1.0.20): a personal list of the people you work with — name, email, position (see [People Page](#people-page)). They can be **added to projects** — a project **keeps the position each person had when added**, so a later change of position doesn't rewrite the past — and **logs can be assigned to one or more people**. **Nobody is ever notified of anything**: it's just for you. **Email** buttons on projects and logs open a new draft addressed to those people in the email app chosen in Settings (Outlook by default on Windows), without sending anything (see [Email buttons](#email-buttons-mail-drafts)).
+**People** (since 1.0.20): a personal list of the people you work with — name, email, position (see [People Page](#people-page)). They can be **added to projects** and **logs can be assigned to one or more people**; both always show each person's current position. **Nobody is ever notified of anything**: it's just for you. **Email** buttons on projects and logs open a new draft addressed to those people in the email app chosen in Settings (Outlook by default on Windows), without sending anything (see [Email buttons](#email-buttons-mail-drafts)).
 
 # Development instruction
 The application is developed using:
@@ -48,7 +48,7 @@ The application is developed using:
 # Data Model
 
 ### DB Migration versioning
-Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **15** (tracked by `schema::LATEST_VERSION`; v15 added the people tables, since 1.0.20).
+Schema is managed via `PRAGMA user_version` in `src-tauri/src/db/schema.rs`. Each migration block runs only once per database file. Current version: **16** (tracked by `schema::LATEST_VERSION`; v15 added the people tables, since 1.0.20; v16 removed the position snapshot from `project_people`, since 1.0.28).
 
 Before any pending migration runs, `db::open` copies the existing database file to `note_ledger.db.backup-v{N}-{timestamp}` (same folder as the DB) and **verifies** the copy (size match + backup opens as SQLite at the expected schema version). If the WAL flush, copy, or verification fails, **the app refuses to start and the migration does not run** — the database is left untouched, and a `STARTUP-ERROR.txt` explaining the reason is written next to the DB (a bundled app has no console). Skipped for a brand-new database or one already at the latest version.
 
@@ -182,24 +182,19 @@ The people you work with (migration v15, since 1.0.20) — a list just for you: 
 
 #### Notes
 - Listed A-Z by name, case-insensitive (`people_repo::list_all`). Commands: `get_people`, `create_person`, `update_person`, `delete_person` (`src-tauri/src/db/people_repo.rs`).
-- Changing someone's position **doesn't change the projects they're already on** — each keeps the position recorded in `project_people` (see below). Logs have no such snapshot.
+- Projects and logs store only who is on them, never a position: they always show the person's position from this table.
 
 ### Table: `project_people`
-The people on a project, each with the **position they had when added** (v15).
+The people on a project (v15).
 
-| Field | Type | Nullable | Default | Description |
-|---|---|---|---|---|
-| project_id | INTEGER | No | — | FK → projects.id (ON DELETE CASCADE) |
-| person_id | INTEGER | No | — | FK → people.id — **no** cascade: a person on a project can't be deleted |
-| position | TEXT | No | '' | **Snapshot** of the person's position on the day they were added to the project |
-| added_date | TEXT | No | — | The day they were added (ISO 8601, local date) |
+| Field | Type | Description |
+|---|---|---|
+| project_id | INTEGER | FK → projects.id (ON DELETE CASCADE) |
+| person_id | INTEGER | FK → people.id — **no** cascade: a person on a project can't be deleted |
 
-Primary key `(project_id, person_id)`; index on `person_id`.
+Primary key `(project_id, person_id)`; index on `person_id`. Saved with the project (`person_ids` on the `Project` model; `project_repo::sync_people` replaces the set in the same transaction as the project insert/update). An unknown person id fails the foreign key and rejects the whole save. Like a log, a project shows each person's current position.
 
-#### Notes
-- Saved with the project: `members` on the `Project` model, written by `project_repo::save_members` in the same transaction as the project insert/update. **The server takes the snapshot**: a newly added person gets their current position from `people` and today's date (`INSERT … SELECT`); people already on the project keep their row untouched — a position or date sent by the UI is ignored. People no longer listed are removed. An unknown person id rejects the whole save (*"Unknown person (id N)."*).
-- Removing someone, saving, and adding them back later takes a **fresh** snapshot (their position then, that day). Removing and re-adding them in the Project Editor **before saving** keeps their old one.
-- Shown in the order they were added (rowid).
+Until 1.0.27 (schema v15) the table also kept a **snapshot** of the person's position and the day they were added (`position`, `added_date`); migration v16 dropped both columns (the people stay on their projects).
 
 ### Table: `log_people`
 The people a log is assigned to (v15) — any number of them.
@@ -209,7 +204,7 @@ The people a log is assigned to (v15) — any number of them.
 | log_id | INTEGER | FK → logs.id (ON DELETE CASCADE) |
 | person_id | INTEGER | FK → people.id — **no** cascade |
 
-Primary key `(log_id, person_id)`; index on `person_id`. Saved with the log (`person_ids` on the `Log` model; `log_repo::sync_people` replaces the set on every save). No snapshot: a log shows each person's current position.
+Primary key `(log_id, person_id)`; index on `person_id`. Saved with the log (`person_ids` on the `Log` model; `log_repo::sync_people` replaces the set on every save). A log shows each person's current position.
 
 ### Deletion rules (history preservation)
 
@@ -349,7 +344,7 @@ Each **project card** contains:
 - **Header row**: fold chevron (hides/shows the card's logs) | project title (clickable → opens Project Editor) | **filter icon** (small funnel — sets the project filter to this project, same as picking it in the project lookup; clicking it again on the filtered project clears the filter; shown in accent color while active; hidden on the Templates page via `filterable={false}`) | assigned category values (inline, wrapping) as plain grey chips — no category colors (since 1.0.23: categories are there for filtering, and colors draw the eye; tooltip = `{category label}: {value}`) | "Closed" pill (if closed) | open/total log count badge | **＋ Sub-project** button | **＋ Link** button | **+** button
 - **Body** (shown when the project has logs, links or people): no tabs — links and logs are shown together, **links always first**, then the project's **people**, then the logs. Each section only appears when it has content (no empty-state placeholders). Sub-projects render below the card.
   - **Links**: Confluence-style cards (chain icon + label), flowing horizontally with wrapping across the full width, directly above the logs: the **project's own links** (accent-colored text) and, since 1.0.11, the **links of the project's category values** ([`category_value_links`](#table-category_value_links)), **as plain grey cards** — grey background, grey chain icon, plain text, so they never look like project links (accent text on a plain surface); no category color since 1.0.23 (until then: tinted background and a solid left bar in the category color) — categories are for filtering, and colors draw the eye; hovering one shows its value and category. The two kinds sit on **two separate rows** (since 1.0.19; before, they were mixed in one list): **category links first, on their own row**, then the **project's own links on the row below** — each row wraps on its own and only appears when it has links. Each row is ordered **alphabetically by link label only** (case-insensitive, natural number order — e.g. "ABC", "ARB folder", "Doc 2", "Doc 10"); in the category row that's whatever their category, and on identical labels category 1 → 4 comes first, then value name. The values assigned to the project itself (the badges in its header) **and those it inherits from its parent projects, at any depth**, count — so a category set only on the top project shows its links on every sub-project (since 1.0.17; before, inherited values added no links). A value carried by several levels shows its links once. Values that only its logs carry add no links to its card. Clicking a card opens the URL in the system default browser. Each card's ✎ button opens the Link Editor to edit or delete it — for a category value link, the change applies on every project that has the value. Link cards are `LinkChip.svelte`; which links show and their order come from `src/lib/links.ts` (unit-tested).
-  - **People** (since 1.0.20): when the project has people ([`project_people`](#table-project_people)), a row below the links: a person icon, one chip per person — their name and the **position they had when added to the project** (the snapshot, not today's) — in the order they were added, then an **Email** button opening a draft to all of them, with the **project path** as subject (e.g. "Client X › Phase 1"; see [Email buttons](#email-buttons-mail-drafts)). Hovering a chip shows since when they're on the project, their position today when it has changed, and their email. People are added and removed in the Project Editor. Sub-projects don't inherit them: each project has its own people.
+  - **People** (since 1.0.20): when the project has people ([`project_people`](#table-project_people)), a row below the links: a person icon, one chip per person, A-Z — their name and position — then an **Email** button opening a draft to all of them, with the **project path** as subject (e.g. "Client X › Phase 1"; see [Email buttons](#email-buttons-mail-drafts)). Hovering a chip shows their name, position and email. People are added and removed in the Project Editor. Sub-projects don't inherit them: each project has its own people.
   - **Logs, open on the left, closed on the right** (since 1.0.22 on the Project view; one list holding both until then): each side is a list of **log cards** (`LogList.svelte`, see *Log cards* below).
     - **The closed column always takes the right half of the card**, **folded or not** (since 1.0.23; until then it collapsed to a narrow vertical `«` handle at the card's right edge), **even when the project has no closed log** (since 1.0.26; until then a card without closed logs gave its open logs the full width), so every card is split the same way. It is a dashed-bordered area with a toggle row at the top: `›` **N closed log(s)** … **Show**. **Folded** (the default), the column stays empty below that row and the whole area is clickable to unfold it. **Unfolded**, the row reads `⌄` N closed log(s) … **Hide** and the closed log cards show below it. Tooltip: *"Show N closed logs"* / *"Hide closed logs"*.
     - **While any filter is active** (project, log type, category or search — `filtersActive`), **every card's closed column is unfolded**, so closed logs that match are never hidden. A card can still be collapsed (or opened) by hand while filtering; those per-card choices are forgotten when filtering starts or ends (`closedSidesFlipped` / `closedSideShown` / `toggleClosedSide` in `store.ts`, unit-tested in `store.test.ts`) and never saved.
@@ -432,7 +427,7 @@ At `/templates`, via the **Templates** tab. Behaves like the Project view — sa
 - is a **regular project** (never a template) that appears in the Project view;
 - is **fully independent** — later edits to the template never affect projects cloned from it, and vice versa;
 - carries the same category values, so it shows the same **category value links** (those belong to the values and are not copied);
-- has the same **people** as the template (since 1.0.20), each added **today with their current position** — a new snapshot, as if added by hand that day — and every copied log keeps its assignees;
+- has the same **people** as the template (since 1.0.20), and every copied log keeps its assignees;
 - after cloning, the app navigates to the Project view (`/projects`) with all filters cleared and the project filter set to the new project (handed off via the `pendingProjectFocus` store).
 
 **Date re-anchoring on clone** (template dates are typically in the past):
@@ -447,14 +442,13 @@ At `/templates`, via the **Templates** tab. Behaves like the Project view — sa
 At `/people`, via the **People** tab (since 1.0.20; `src/routes/people/+page.svelte`): the people you work with — see [`people`](#table-people). **Just for you: nobody is ever notified of anything.**
 
 - **Header**: title, the number of people, a **search** box and **+ New Person**. The search matches name, email and position: every word typed must appear in one of them, case-insensitive (words may match different fields — "ann dev" finds Ann, Developer). Accents count ("chloe" doesn't find "Chloé"), like the log search.
-- **Table**, A-Z by name: **Name**, **Position** (today's), **Email**, **Projects** (how many projects they're on) and **Open logs** (how many open logs are assigned to them) — template projects and their logs aren't counted. Clicking a row opens the **Person Editor**. A footnote recalls that nobody is notified and that projects keep the position each person had when added.
+- **Table**, A-Z by name: **Name**, **Position** (today's), **Email**, **Projects** (how many projects they're on) and **Open logs** (how many open logs are assigned to them) — template projects and their logs aren't counted. Clicking a row opens the **Person Editor**. A footnote recalls that nobody is notified.
 - Empty states: *"No people yet. Click + New Person to add someone you work with — then add them to projects and assign them logs."*; a search without match shows *"No one matches "…"."*
 
 **Person Editor** (slide-in panel, 480px wide; `PersonEditor.svelte`):
 - **Name** (required) / **Position** on one row, then **Email**. **Enter** in a field saves. The Name field is focused on open.
-- Changing the position of someone already on projects shows a hint: *their projects keep the position they had when they were added; the new one applies to the projects they join from now on.*
 - For an existing person, two lists:
-  - **Projects** (with their count): each project they're on — its path, *Template* / *Closed* tags, "as {position} · since {date}" (the snapshot). Clicking one opens the **Project view filtered on that project** (same `pendingProjectFocus` handoff as the Calendar); template projects aren't clickable.
+  - **Projects** (with their count): each project they're on — its path and *Template* / *Closed* tags. Clicking one opens the **Project view filtered on that project** (same `pendingProjectFocus` handoff as the Calendar); template projects aren't clickable.
   - **Assigned logs** ("N open / total"): the logs assigned to them, sorted like the project cards' logs — title, *Closed* tag, project path, due date (colored like the deadline pills while open). Clicking one opens its project in the Project view; template logs aren't clickable.
 - **Delete** → **Confirm delete?** — refused while they're on a project or assigned to a log (see [Deletion rules](#deletion-rules-history-preservation)); the reason shows at the top of the panel.
 
@@ -480,7 +474,7 @@ Fields:
 - Description
 - Start Date, End Date (optional, no logic enforced — same row). A **new project's Start Date is pre-filled with today** (since 1.0.8 — also for sub-projects and projects quick-added from Settings); End Date starts empty
 - Parent Project + Closed checkbox (same row; parent takes 3× width)
-- **People** (since 1.0.20 — [`project_people`](#table-project_people)): one row per person on the project, in the order they were added — name, the **position they had when added**, a **"now {position}"** tag (orange) when their position has changed since, "since {date}" (or *"added on save"* for someone just added), and **✕** to remove them. Below, a search box adds someone (see [Person picker](#person-picker)). A hint recalls that each person keeps the position they had when added. With at least one person, an **Email everyone** button sits next to the section title (subject = the project path, as on the card, built from the title and parent being edited). Nothing is saved until **Save**; removing and re-adding someone before saving keeps their original position and date.
+- **People** (since 1.0.20 — [`project_people`](#table-project_people)): one row per person on the project, A-Z — name, current position and **✕** to remove them. Below, a search box adds someone (see [Person picker](#person-picker)). With at least one person, an **Email everyone** button sits next to the section title (subject = the project path, as on the card, built from the title and parent being edited). Nothing is saved until **Save**.
 - **Default Categories** — 2×2 grid of badge toggles; categories assigned here are inherited by all logs in this project and descendant sub-projects; includes "**+ Add**" inline creation per category
 - Delete (blocked if sub-projects or logs exist — move or delete the logs first)
 

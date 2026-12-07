@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 15;
+pub const LATEST_VERSION: i64 = 16;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -326,6 +326,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         // - project_people: who is on a project. `position` is the person's
         //   position when they were added (a snapshot: later changes to the
         //   person don't rewrite it), `added_date` the day they were added.
+        //   Both dropped in v16.
         // - log_people: who a log is assigned to (any number of people).
         // No ON DELETE CASCADE on person_id: a person still on a project or a
         // log can't be deleted (people_repo::delete explains why first).
@@ -352,6 +353,24 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             CREATE INDEX IF NOT EXISTS idx_log_people_person ON log_people(person_id);
             PRAGMA user_version = 15;
         ")?;
+    }
+
+    if version < 16 {
+        // project_people no longer keeps a snapshot of the person's position
+        // or the day they were added: a project just lists its people, like a
+        // log, and shows each one's position from the People page. Only the
+        // columns that exist are dropped (a table created as it is today has
+        // neither).
+        for col in ["position", "added_date"] {
+            let exists: bool = conn.query_row(
+                "SELECT COUNT(*) > 0 FROM pragma_table_info('project_people') WHERE name = ?1",
+                [col], |r| r.get(0),
+            )?;
+            if exists {
+                conn.execute_batch(&format!("ALTER TABLE project_people DROP COLUMN {};", col))?;
+            }
+        }
+        conn.execute_batch("PRAGMA user_version = 16;")?;
     }
 
     Ok(())

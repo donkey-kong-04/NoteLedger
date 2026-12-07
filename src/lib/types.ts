@@ -26,15 +26,6 @@ export interface Person {
   position: string;
 }
 
-// A person on a project. `position` and `added_date` are set by the server
-// when the person is added: their position at that moment, kept even if the
-// person's position changes later. Only `person_id` is read when saving.
-export interface ProjectMember {
-  person_id: number;
-  position: string;
-  added_date: string; // 'YYYY-MM-DD'; '' for someone added in the editor but not saved yet
-}
-
 export interface Project {
   id: number;
   title: string;
@@ -49,7 +40,7 @@ export interface Project {
   category2_ids: number[];
   category3_ids: number[];
   category4_ids: number[];
-  members: ProjectMember[];
+  person_ids: number[]; // the people on the project
 }
 
 export interface ProjectLink {

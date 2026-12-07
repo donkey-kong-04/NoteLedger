@@ -1,6 +1,6 @@
 use chrono::{Duration, Local, NaiveDate};
 use rusqlite::{Connection, Result, params, OptionalExtension};
-use crate::models::project::{Project, ProjectMember};
+use crate::models::project::Project;
 
 // The four category junction tables for projects. Names are compile-time
 // constants (never user input), so interpolating them into SQL is safe.
@@ -27,48 +27,23 @@ fn save_categories(conn: &Connection, table: &str, project_id: i64, ids: &[i64])
     Ok(())
 }
 
-fn load_members(conn: &Connection, project_id: i64) -> Result<Vec<ProjectMember>> {
+fn load_person_ids(conn: &Connection, project_id: i64) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare(
-        "SELECT person_id, position, added_date FROM project_people WHERE project_id = ?1 ORDER BY rowid"
+        "SELECT person_id FROM project_people WHERE project_id = ?1 ORDER BY person_id"
     )?;
-    let members: Result<Vec<ProjectMember>> = stmt.query_map(params![project_id], |r| {
-        Ok(ProjectMember { person_id: r.get(0)?, position: r.get(1)?, added_date: r.get(2)? })
-    })?.collect();
-    members
+    let ids: Result<Vec<i64>> = stmt.query_map(params![project_id], |r| r.get(0))?.collect();
+    ids
 }
 
-/// Makes `members` the project's people. Only their `person_id`s count: a
-/// person new to the project is added with their position as it is right now
-/// (a snapshot) and today's date; people already on it keep the position and
-/// date they were added with; people no longer listed are removed.
-fn save_members(conn: &Connection, project_id: i64, members: &[ProjectMember]) -> Result<()> {
-    let mut wanted: Vec<i64> = Vec::new();
-    for m in members {
-        if !wanted.contains(&m.person_id) { wanted.push(m.person_id); }
-    }
-    let current: Vec<i64> = {
-        let mut stmt = conn.prepare("SELECT person_id FROM project_people WHERE project_id = ?1")?;
-        let ids: Result<Vec<i64>> = stmt.query_map(params![project_id], |r| r.get(0))?.collect();
-        ids?
-    };
-    for pid in current.iter().filter(|pid| !wanted.contains(pid)) {
+/// Makes `ids` the project's people (replaces the whole set). An unknown
+/// person fails the foreign key, so the whole save is rolled back.
+fn sync_people(conn: &Connection, project_id: i64, ids: &[i64]) -> Result<()> {
+    conn.execute("DELETE FROM project_people WHERE project_id = ?1", params![project_id])?;
+    for &pid in ids {
         conn.execute(
-            "DELETE FROM project_people WHERE project_id = ?1 AND person_id = ?2",
+            "INSERT OR IGNORE INTO project_people (project_id, person_id) VALUES (?1, ?2)",
             params![project_id, pid],
         )?;
-    }
-    let today = Local::now().date_naive().to_string();
-    for pid in wanted.iter().filter(|pid| !current.contains(pid)) {
-        let added = conn.execute(
-            "INSERT INTO project_people (project_id, person_id, position, added_date)
-             SELECT ?1, id, position, ?3 FROM people WHERE id = ?2",
-            params![project_id, pid, today],
-        )?;
-        if added == 0 {
-            return Err(rusqlite::Error::InvalidParameterName(
-                format!("Unknown person (id {}).", pid)
-            ));
-        }
     }
     Ok(())
 }
@@ -88,7 +63,7 @@ fn load_project(conn: &Connection, id: i64, title: String, description: String, 
         category2_ids: load_category_ids(conn, "project_category_2", id)?,
         category3_ids: load_category_ids(conn, "project_category_3", id)?,
         category4_ids: load_category_ids(conn, "project_category_4", id)?,
-        members: load_members(conn, id)?,
+        person_ids: load_person_ids(conn, id)?,
     })
 }
 
@@ -128,7 +103,7 @@ pub fn insert(conn: &Connection, project: &Project) -> Result<i64> {
     for (table, ids) in CAT_TABLES.iter().zip(project_cat_ids(project)) {
         save_categories(&tx, table, id, ids)?;
     }
-    save_members(&tx, id, &project.members)?;
+    sync_people(&tx, id, &project.person_ids)?;
     tx.commit()?;
     Ok(id)
 }
@@ -155,7 +130,7 @@ pub fn update(conn: &Connection, project: &Project) -> Result<()> {
     for (table, ids) in CAT_TABLES.iter().zip(project_cat_ids(project)) {
         save_categories(&tx, table, project.id, ids)?;
     }
-    save_members(&tx, project.id, &project.members)?;
+    sync_people(&tx, project.id, &project.person_ids)?;
     tx.commit()?;
     Ok(())
 }
@@ -298,14 +273,9 @@ fn clone_node(conn: &Connection, src_id: i64, new_parent: Option<i64>, title_ove
         params![new_id, src_id],
     )?;
 
-    // The copy is a new project: its people are added today, each with the
-    // position they have now (not the one kept on the source project).
     conn.execute(
-        "INSERT INTO project_people (project_id, person_id, position, added_date)
-         SELECT ?1, pp.person_id, p.position, ?3
-         FROM project_people pp JOIN people p ON p.id = pp.person_id
-         WHERE pp.project_id = ?2 ORDER BY pp.rowid",
-        params![new_id, src_id, today.to_string()],
+        "INSERT INTO project_people (project_id, person_id) SELECT ?1, person_id FROM project_people WHERE project_id = ?2",
+        params![new_id, src_id],
     )?;
 
     let log_rows: Vec<(i64, Option<String>)> = {

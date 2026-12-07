@@ -5,8 +5,8 @@
   import { createEventDispatcher } from 'svelte';
   import { compareLogs, projectPath } from '../types';
   import { selProject, searchTokens, settings, logsHidden, people, closedSideShown, toggleClosedSide } from '../store';
-  import type { Log, Project, PicklistValue, ProjectLink, ValueLink, ProjectMember, Person } from '../types';
-  import { membersWithPeople } from '../people';
+  import type { Log, Project, PicklistValue, ProjectLink, ValueLink, Person } from '../types';
+  import { peopleByIds } from '../people';
   import { cardLinksOf } from '../links';
 
   export let project: Project;
@@ -96,15 +96,12 @@
     category_3: $settings.category3_label, category_4: $settings.category4_label,
   } as Record<string, string>;
 
-  // People on the project, each with the position they had when added.
-  $: members = membersWithPeople(project.members ?? [], $people);
+  // People on the project, A-Z.
+  $: members = peopleByIds(project.person_ids ?? [], $people);
   $: hasMembers = members.length > 0;
 
-  function memberTitle(member: ProjectMember, person: Person): string {
-    const lines = [`${person.name} — ${member.position || 'no position'} on this project since ${member.added_date}`];
-    if (person.position !== member.position) lines.push(`Position today: ${person.position || 'none'}`);
-    if (person.email) lines.push(person.email);
-    return lines.join('\n');
+  function memberTitle(person: Person): string {
+    return [person.name + (person.position ? ` — ${person.position}` : ''), person.email].filter(Boolean).join('\n');
   }
 
   $: tokens = filterable ? $searchTokens : [];
@@ -201,13 +198,13 @@
             <circle cx="8" cy="5.5" r="2.75" />
             <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" />
           </svg>
-          {#each members as { member, person } (person.id)}
-            <span class="person-chip" title={memberTitle(member, person)}>
+          {#each members as person (person.id)}
+            <span class="person-chip" title={memberTitle(person)}>
               <span class="person-name">{person.name}</span>
-              {#if member.position}<span class="person-pos">{member.position}</span>{/if}
+              {#if person.position}<span class="person-pos">{person.position}</span>{/if}
             </span>
           {/each}
-          <EmailButton recipients={members.map(m => m.person)} subject={projectPath(project.id, allProjects)} what="this project" />
+          <EmailButton recipients={members} subject={projectPath(project.id, allProjects)} what="this project" />
         </div>
       {/if}
 
@@ -521,7 +518,7 @@
   .links-panel + .logs-area { padding-top: 0; }
 
   /* People row — under the links, above the logs: who is on the project, each
-     with the position they had when added. */
+     with their position. */
   .people-panel {
     padding: 8px 10px;
     display: flex; flex-wrap: wrap; align-items: center;

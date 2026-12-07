@@ -6,7 +6,7 @@
   import type { Project, PicklistValue, Person } from '../types';
   import { CAT_COLORS, projectPath, sortedProjectOptions } from '../types';
   import { createProject, updateProject, deleteProject, createPicklistValue, picklists, people } from '../store';
-  import { membersWithPeople } from '../people';
+  import { peopleByIds } from '../people';
   import { dateKey } from '../calendar';
 
   export let project: Project | null = null;
@@ -32,8 +32,8 @@
     category2_ids: [...(project.category2_ids ?? [])],
     category3_ids: [...(project.category3_ids ?? [])],
     category4_ids: [...(project.category4_ids ?? [])],
-    members: (project.members ?? []).map(m => ({ ...m })),
-  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], members: [] };
+    person_ids: [...(project.person_ids ?? [])],
+  } : { id: 0, title: '', description: '', parent_id: null, is_closed: false, is_template: isTemplate, date: dateKey(new Date()), start_date: dateKey(new Date()), end_date: null, category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], person_ids: [] };
 
   let confirmDelete = false;
   let error = '';
@@ -95,25 +95,18 @@
   }
 
   // ── People ─────────────────────────────────────────────────────────────
-  // The server keeps, for each person, the position they had when added
-  // (set on save). Someone added here shows their current position, which is
-  // what will be kept; until saved they have no date yet.
-  $: memberRows = membersWithPeople(draft.members, $people);
+  $: members = peopleByIds(draft.person_ids, $people);
   // Same subject as the project card's Email button: the project path
   // ("Client X › Phase 1"), with the title and parent as edited here.
   $: parentPath = draft.parent_id != null ? projectPath(Number(draft.parent_id), allProjects) : '';
   $: emailSubject = parentPath ? `${parentPath} › ${draft.title.trim()}` : draft.title.trim();
 
   function addMember(person: Person) {
-    if (draft.members.some(m => m.person_id === person.id)) return;
-    // Removed and added back before saving: still the same membership.
-    const saved = project?.members?.find(m => m.person_id === person.id);
-    const member = saved ? { ...saved } : { person_id: person.id, position: person.position, added_date: '' };
-    draft = { ...draft, members: [...draft.members, member] };
+    if (!draft.person_ids.includes(person.id)) draft = { ...draft, person_ids: [...draft.person_ids, person.id] };
   }
 
   function removeMember(personId: number) {
-    draft = { ...draft, members: draft.members.filter(m => m.person_id !== personId) };
+    draft = { ...draft, person_ids: draft.person_ids.filter(id => id !== personId) };
   }
 
   $: canSave = !!draft.title.trim() && !!draft.date;
@@ -207,30 +200,23 @@
 
     <div class="section-title section-title-row">
       <span>People</span>
-      {#if memberRows.length > 0}
-        <EmailButton recipients={memberRows.map(r => r.person)} subject={emailSubject} what="this project" label="Email everyone" />
+      {#if members.length > 0}
+        <EmailButton recipients={members} subject={emailSubject} what="this project" label="Email everyone" />
       {/if}
     </div>
-    <p class="section-hint">Each person keeps the position they had when added to the project, even if their position changes later.</p>
-    {#if memberRows.length > 0}
+    {#if members.length > 0}
       <div class="members">
-        {#each memberRows as { member, person } (person.id)}
-          {@const pending = !member.added_date}
-          {@const changed = !pending && person.position !== member.position}
+        {#each members as person (person.id)}
           <div class="member-row">
             <span class="member-name">{person.name}</span>
-            <span class="member-pos" title="Their position when added to the project">{member.position || 'No position'}</span>
-            {#if changed}
-              <span class="member-now" title="Their position today (People page). This project keeps the one they had when added.">now {person.position || 'no position'}</span>
-            {/if}
-            <span class="member-date">{pending ? 'added on save' : `since ${member.added_date}`}</span>
+            {#if person.position}<span class="member-pos">{person.position}</span>{/if}
             <button type="button" class="member-remove" on:click={() => removeMember(person.id)}
               title="Remove {person.name} from the project" aria-label="Remove {person.name}">✕</button>
           </div>
         {/each}
       </div>
     {/if}
-    <PersonPicker pickedIds={draft.members.map(m => m.person_id)} placeholder="Add a person to the project…"
+    <PersonPicker pickedIds={draft.person_ids} placeholder="Add a person to the project…"
       on:pick={e => addMember(e.detail)} />
 
     <div class="section-title">Default Categories</div>
@@ -368,13 +354,8 @@
   }
   .member-name { font-weight: 600; color: var(--text); }
   .member-pos { color: var(--text-muted); }
-  .member-now {
-    font-size: 11px; color: #b45309;
-    background: rgba(245,158,11,0.12);
-    border-radius: 999px; padding: 1px 7px;
-  }
-  .member-date { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   .member-remove {
+    margin-left: auto;
     width: 22px; height: 22px; border-radius: 6px;
     border: none; background: none; cursor: pointer;
     color: var(--text-muted); font-size: 11px; padding: 0;

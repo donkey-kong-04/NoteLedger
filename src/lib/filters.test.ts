@@ -24,7 +24,7 @@ function project(id: number, parent_id: number | null, extra: Partial<Project> =
     category2_ids: [],
     category3_ids: [],
     category4_ids: [],
-    members: [],
+    person_ids: [],
     ...extra,
   };
 }

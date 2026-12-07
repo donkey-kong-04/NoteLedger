@@ -1,6 +1,6 @@
 // People: sorting, search, and the "Email" draft links. Pure functions,
 // unit-tested in people.test.ts.
-import type { Person, ProjectMember } from './types';
+import type { Person } from './types';
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -34,17 +34,6 @@ export function peopleByIds(ids: number[], all: Person[]): Person[] {
     .map(id => byId.get(id))
     .filter((p): p is Person => p !== undefined)
     .sort(comparePeople);
-}
-
-export type MemberRow = { member: ProjectMember; person: Person };
-
-/** A project's members with their person, A-Z by name (unknown people skipped). */
-export function membersWithPeople(members: ProjectMember[], all: Person[]): MemberRow[] {
-  const byId = new Map(all.map(p => [p.id, p]));
-  return members
-    .map(member => ({ member, person: byId.get(member.person_id) }))
-    .filter((r): r is MemberRow => r.person !== undefined)
-    .sort((a, b) => comparePeople(a.person, b.person));
 }
 
 // ── Email drafts ──────────────────────────────────────────────────────────────

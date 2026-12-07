@@ -22,7 +22,7 @@
     return counts;
   }
   $: templateIds = new Set($projects.filter(p => p.is_template).map(p => p.id));
-  $: projectCounts = countIds($projects.filter(p => !p.is_template).flatMap(p => p.members.map(m => m.person_id)));
+  $: projectCounts = countIds($projects.filter(p => !p.is_template).flatMap(p => p.person_ids));
   $: openLogCounts = countIds($logs.filter(l => !l.is_closed && !templateIds.has(l.project_id)).flatMap(l => l.person_ids));
 
   let editorPerson: Person | null = null;
@@ -80,7 +80,7 @@
         {#if shown.length === 0}
           <p class="no-match">No one matches “{query.trim()}”.</p>
         {/if}
-        <p class="footnote">Just for you: nobody is ever notified. A project keeps the position each person had when added to it, even if it changes here later.</p>
+        <p class="footnote">Just for you: nobody is ever notified.</p>
       </div>
     {/if}
   </main>

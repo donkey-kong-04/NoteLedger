@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import type { Person, ProjectMember } from './types';
+import type { Person } from './types';
 import {
-  comparePeople, personMatches, pickablePeople, peopleByIds, membersWithPeople,
+  comparePeople, personMatches, pickablePeople, peopleByIds,
   emailsOf, mailtoSeparator, mailtoUrl,
 } from './people';
 
@@ -40,21 +40,9 @@ describe('pickablePeople', () => {
   });
 });
 
-describe('peopleByIds / membersWithPeople', () => {
+describe('peopleByIds', () => {
   it('returns the people A-Z and skips unknown ids', () => {
     expect(peopleByIds([3, 99, 1], [ann, bob, cid]).map(p => p.name)).toEqual(['Ann', 'Cid']);
-  });
-
-  it('pairs members with their person, A-Z, keeping the snapshot position', () => {
-    const members: ProjectMember[] = [
-      { person_id: 3, position: 'Developer', added_date: '2026-01-02' },
-      { person_id: 42, position: 'Ghost', added_date: '2026-01-02' },
-      { person_id: 1, position: 'Intern', added_date: '2025-06-01' },
-    ];
-    const rows = membersWithPeople(members, [ann, bob, cid]);
-    expect(rows.map(r => r.person.name)).toEqual(['Ann', 'Cid']);
-    expect(rows[0].member.position).toBe('Intern');      // the position when added…
-    expect(rows[0].person.position).toBe('Developer');   // …not today's
   });
 });
 

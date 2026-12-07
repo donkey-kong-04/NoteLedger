@@ -3,7 +3,6 @@ use crate::models::log::Log;
 use crate::models::project::Project;
 use crate::models::value_link::ValueLink;
 use crate::models::person::Person;
-use crate::models::project::ProjectMember;
 use rusqlite::Connection;
 
 /// Fresh in-memory DB, fully migrated — mirrors what `open()` produces.
@@ -29,7 +28,7 @@ fn project(title: &str) -> Project {
         category2_ids: vec![],
         category3_ids: vec![],
         category4_ids: vec![],
-        members: vec![],
+        person_ids: vec![],
     }
 }
 
@@ -485,16 +484,8 @@ fn person(name: &str, position: &str) -> Person {
     Person { id: 0, name: name.into(), email: format!("{}@example.com", name.to_lowercase()), position: position.into() }
 }
 
-fn member(person_id: i64) -> ProjectMember {
-    ProjectMember { person_id, position: String::new(), added_date: String::new() }
-}
-
-fn today() -> String {
-    chrono::Local::now().date_naive().to_string()
-}
-
-fn members_of(conn: &Connection, project_id: i64) -> Vec<ProjectMember> {
-    project_repo::list(conn).unwrap().into_iter().find(|p| p.id == project_id).unwrap().members
+fn people_of(conn: &Connection, project_id: i64) -> Vec<i64> {
+    project_repo::list(conn).unwrap().into_iter().find(|p| p.id == project_id).unwrap().person_ids
 }
 
 #[test]
@@ -528,77 +519,32 @@ fn people_are_listed_a_to_z_ignoring_case() {
 }
 
 #[test]
-fn project_member_keeps_the_position_they_had_when_added() {
-    let conn = mem();
-    let alice = people_repo::insert(&conn, &person("Alice", "Developer")).unwrap();
-
-    let mut p1 = project("P1");
-    p1.members = vec![member(alice)];
-    let p1_id = project_repo::insert(&conn, &p1).unwrap();
-    let m = members_of(&conn, p1_id);
-    assert_eq!(m.len(), 1);
-    assert_eq!(m[0].person_id, alice);
-    assert_eq!(m[0].position, "Developer", "snapshot of the position when added");
-    assert_eq!(m[0].added_date, today());
-
-    // Alice is promoted: her past project keeps "Developer"…
-    let mut promoted = people_repo::list_all(&conn).unwrap()[0].clone();
-    promoted.position = "Lead".into();
-    people_repo::update(&conn, &promoted).unwrap();
-    assert_eq!(members_of(&conn, p1_id)[0].position, "Developer");
-
-    // …a project she joins now gets "Lead".
-    let mut p2 = project("P2");
-    p2.members = vec![member(alice)];
-    let p2_id = project_repo::insert(&conn, &p2).unwrap();
-    assert_eq!(members_of(&conn, p2_id)[0].position, "Lead");
-
-    // Saving P1 again (any edit) never rewrites the snapshot — not even with
-    // other values sent by the client.
-    let mut again = project_repo::list(&conn).unwrap().into_iter().find(|p| p.id == p1_id).unwrap();
-    again.title = "P1 renamed".into();
-    again.members[0].position = "Something else".into();
-    again.members[0].added_date = "1999-01-01".into();
-    project_repo::update(&conn, &again).unwrap();
-    let m = members_of(&conn, p1_id);
-    assert_eq!(m[0].position, "Developer");
-    assert_eq!(m[0].added_date, today());
-}
-
-#[test]
-fn project_members_can_be_removed_and_readded_with_a_fresh_snapshot() {
+fn project_people_round_trip_and_replace_on_update() {
     let conn = mem();
     let alice = people_repo::insert(&conn, &person("Alice", "Developer")).unwrap();
     let bob = people_repo::insert(&conn, &person("Bob", "PM")).unwrap();
 
     let mut p = project("P");
     // A person listed twice is added once.
-    p.members = vec![member(alice), member(bob), member(alice)];
+    p.person_ids = vec![bob, alice, bob];
     let pid = project_repo::insert(&conn, &p).unwrap();
-    assert_eq!(members_of(&conn, pid).len(), 2);
+    assert_eq!(people_of(&conn, pid), vec![alice, bob]);
 
     let mut saved = project_repo::list(&conn).unwrap().into_iter().find(|x| x.id == pid).unwrap();
-    saved.members.retain(|m| m.person_id == bob);
+    saved.person_ids = vec![bob];
     project_repo::update(&conn, &saved).unwrap();
-    let ids: Vec<i64> = members_of(&conn, pid).iter().map(|m| m.person_id).collect();
-    assert_eq!(ids, vec![bob]);
+    assert_eq!(people_of(&conn, pid), vec![bob]);
 
-    // Removed, promoted, added back: the new snapshot is the current position.
-    let mut a = people_repo::list_all(&conn).unwrap().into_iter().find(|x| x.id == alice).unwrap();
-    a.position = "Lead".into();
-    people_repo::update(&conn, &a).unwrap();
-    saved.members.push(member(alice));
+    saved.person_ids = vec![bob, alice];
     project_repo::update(&conn, &saved).unwrap();
-    let m = members_of(&conn, pid);
-    assert_eq!(m.iter().find(|m| m.person_id == alice).unwrap().position, "Lead");
-    assert_eq!(m.iter().find(|m| m.person_id == bob).unwrap().position, "PM");
+    assert_eq!(people_of(&conn, pid), vec![alice, bob]);
 }
 
 #[test]
 fn unknown_person_rejects_the_whole_project_save() {
     let conn = mem();
     let mut p = project("P");
-    p.members = vec![member(999)];
+    p.person_ids = vec![999];
     assert!(project_repo::insert(&conn, &p).is_err());
     assert!(project_repo::list(&conn).unwrap().is_empty(), "nothing is saved");
 
@@ -638,7 +584,7 @@ fn person_on_a_project_or_a_log_cannot_be_deleted() {
     let conn = mem();
     let alice = people_repo::insert(&conn, &person("Alice", "Dev")).unwrap();
     let mut p = project("P");
-    p.members = vec![member(alice)];
+    p.person_ids = vec![alice];
     let pid = project_repo::insert(&conn, &p).unwrap();
     let mut l = log(pid);
     l.person_ids = vec![alice];
@@ -657,18 +603,18 @@ fn person_on_a_project_or_a_log_cannot_be_deleted() {
 
     // Off the project too: can be deleted.
     let mut proj = project_repo::list(&conn).unwrap()[0].clone();
-    proj.members = vec![];
+    proj.person_ids = vec![];
     project_repo::update(&conn, &proj).unwrap();
     people_repo::delete(&conn, alice).unwrap();
     assert!(people_repo::list_all(&conn).unwrap().is_empty());
 }
 
 #[test]
-fn deleting_an_empty_project_removes_its_members() {
+fn deleting_an_empty_project_removes_its_people() {
     let conn = mem();
     let alice = people_repo::insert(&conn, &person("Alice", "Dev")).unwrap();
     let mut p = project("Empty");
-    p.members = vec![member(alice)];
+    p.person_ids = vec![alice];
     let pid = project_repo::insert(&conn, &p).unwrap();
     project_repo::delete(&conn, pid).unwrap();
     let left: i64 = conn.query_row("SELECT COUNT(*) FROM project_people", [], |r| r.get(0)).unwrap();
@@ -677,47 +623,35 @@ fn deleting_an_empty_project_removes_its_members() {
 }
 
 #[test]
-fn clone_adds_people_today_with_their_current_position() {
+fn clone_copies_project_people_and_log_assignees() {
     let conn = mem();
     let alice = people_repo::insert(&conn, &person("Alice", "Developer")).unwrap();
     let bob = people_repo::insert(&conn, &person("Bob", "PM")).unwrap();
 
     let mut tpl = project("Template");
     tpl.is_template = true;
-    tpl.members = vec![member(alice)];
+    tpl.person_ids = vec![alice];
     let tpl_id = project_repo::insert(&conn, &tpl).unwrap();
     let mut child = project("Child");
     child.parent_id = Some(tpl_id);
-    child.members = vec![member(bob)];
+    child.person_ids = vec![bob];
     let child_id = project_repo::insert(&conn, &child).unwrap();
     let mut l = log(child_id);
     l.person_ids = vec![alice, bob];
     log_repo::insert(&conn, &l).unwrap();
-
-    let mut a = people_repo::list_all(&conn).unwrap().into_iter().find(|x| x.id == alice).unwrap();
-    a.position = "Lead".into();
-    people_repo::update(&conn, &a).unwrap();
 
     let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
     let new_id = project_repo::clone_tree_at(&conn, tpl_id, "Copy", day).unwrap();
     let projects = project_repo::list(&conn).unwrap();
 
     let root = projects.iter().find(|p| p.id == new_id).unwrap();
-    assert_eq!(root.members.len(), 1);
-    assert_eq!(root.members[0].person_id, alice);
-    assert_eq!(root.members[0].position, "Lead", "the copy takes today's position");
-    assert_eq!(root.members[0].added_date, "2026-03-10");
-
+    assert_eq!(root.person_ids, vec![alice]);
     let new_child = projects.iter().find(|p| p.parent_id == Some(new_id)).unwrap();
-    assert_eq!(new_child.members.len(), 1);
-    assert_eq!(new_child.members[0].person_id, bob);
-    assert_eq!(new_child.members[0].position, "PM");
+    assert_eq!(new_child.person_ids, vec![bob]);
 
     let copied_log = log_repo::list(&conn).unwrap().into_iter().find(|l| l.project_id == new_child.id).unwrap();
     assert_eq!(copied_log.person_ids, vec![alice, bob], "assignees are copied");
-
-    // The template keeps its own snapshot.
-    assert_eq!(members_of(&conn, tpl_id)[0].position, "Developer");
+    assert_eq!(people_of(&conn, tpl_id), vec![alice], "the template keeps its people");
 }
 
 #[test]
@@ -732,7 +666,39 @@ fn migration_v15_adds_people_to_a_v14_db() {
     assert_eq!(version, schema::LATEST_VERSION);
     let alice = people_repo::insert(&conn, &person("Alice", "Dev")).unwrap();
     let mut p = project("P");
-    p.members = vec![member(alice)];
+    p.person_ids = vec![alice];
     let pid = project_repo::insert(&conn, &p).unwrap();
-    assert_eq!(members_of(&conn, pid)[0].position, "Dev");
+    assert_eq!(people_of(&conn, pid), vec![alice]);
+}
+
+#[test]
+fn migration_v16_drops_the_position_snapshot_and_keeps_project_people() {
+    let conn = mem();
+    let alice = people_repo::insert(&conn, &person("Alice", "Lead")).unwrap();
+    let pid = project_repo::insert(&conn, &project("P")).unwrap();
+    // Rebuild project_people as v15 had it, with a snapshot row.
+    conn.execute_batch("
+        DROP TABLE project_people;
+        CREATE TABLE project_people (
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            person_id  INTEGER NOT NULL REFERENCES people(id),
+            position   TEXT NOT NULL DEFAULT '',
+            added_date TEXT NOT NULL,
+            PRIMARY KEY (project_id, person_id)
+        );
+        CREATE INDEX idx_project_people_person ON project_people(person_id);
+        PRAGMA user_version = 15;
+    ").unwrap();
+    conn.execute(
+        "INSERT INTO project_people (project_id, person_id, position, added_date) VALUES (?1, ?2, 'Developer', '2025-01-01')",
+        rusqlite::params![pid, alice],
+    ).unwrap();
+
+    schema::migrate(&conn).unwrap();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, schema::LATEST_VERSION);
+    let cols: Vec<String> = conn.prepare("SELECT name FROM pragma_table_info('project_people')").unwrap()
+        .query_map([], |r| r.get(0)).unwrap().map(|c| c.unwrap()).collect();
+    assert_eq!(cols, vec!["project_id", "person_id"]);
+    assert_eq!(people_of(&conn, pid), vec![alice], "membership survives the migration");
 }

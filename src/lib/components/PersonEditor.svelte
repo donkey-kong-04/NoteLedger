@@ -2,7 +2,7 @@
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { createPerson, updatePerson, deletePerson, projects, logs, logsHidden, pendingProjectFocus } from '../store';
-  import type { Person, Project, ProjectMember } from '../types';
+  import type { Person, Project } from '../types';
   import { compareLogs, contrastText, deadlineColor, projectPath } from '../types';
 
   export let person: Person | null = null;
@@ -25,18 +25,14 @@
 
   // Where the person appears (existing person only). Templates are listed too:
   // they also keep the person from being deleted.
-  type Where = { project: Project; member: ProjectMember; path: string };
+  type Where = { project: Project; path: string };
   $: personProjects = isNew ? [] : $projects
-    .flatMap((p): Where[] => {
-      const member = p.members.find(m => m.person_id === draft.id);
-      return member ? [{ project: p, member, path: projectPath(p.id, $projects) }] : [];
-    })
+    .filter(p => p.person_ids.includes(draft.id))
+    .map((p): Where => ({ project: p, path: projectPath(p.id, $projects) }))
     .sort((a, b) => a.path.localeCompare(b.path));
   $: personLogs = isNew ? [] : $logs.filter(l => l.person_ids.includes(draft.id)).sort(compareLogs);
   $: openLogCount = personLogs.filter(l => !l.is_closed).length;
   $: templateIds = new Set($projects.filter(p => p.is_template).map(p => p.id));
-  $: positionChanged = !isNew && personProjects.length > 0
-    && draft.position.trim() !== (person?.position ?? '').trim();
 
   async function save() {
     if (!canSave) return;
@@ -103,9 +99,6 @@
         <input id="person-position" bind:value={draft.position} placeholder="e.g. Project Manager" on:keydown={onFieldKeydown} />
       </div>
     </div>
-    {#if positionChanged}
-      <p class="hint">Their projects keep the position they had when they were added. The new one applies to the projects they join from now on.</p>
-    {/if}
 
     <div class="field">
       <label for="person-email">Email</label>
@@ -120,16 +113,13 @@
         <p class="hint">Not on any project. Add people to a project from its Project Editor.</p>
       {:else}
         <div class="where-list">
-          {#each personProjects as { project, member, path } (project.id)}
+          {#each personProjects as { project, path } (project.id)}
             <button class="where-row" disabled={project.is_template}
               title={project.is_template ? 'Template (Templates page)' : `Open ${path} in the Project view`}
               on:click={() => openProject(project.id)}>
               <span class="where-title">{path}</span>
               {#if project.is_template}<span class="tag">Template</span>{/if}
               {#if project.is_closed}<span class="tag">Closed</span>{/if}
-              <span class="where-meta" title="The position they had when added to the project">
-                {member.position ? `as ${member.position}` : 'no position'} · since {member.added_date}
-              </span>
             </button>
           {/each}
         </div>
