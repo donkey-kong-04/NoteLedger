@@ -74,6 +74,7 @@
 
   $: ownLogsTotal = allLogsTotal.filter(l => Number(l.project_id) === Number(project.id));
   $: openCount = ownLogsTotal.filter(l => !l.is_closed).length;
+  $: closedCount = ownLogsTotal.length - openCount;
   $: countLabel = `${openCount} / ${ownLogsTotal.length}`;
 
   $: visibleSubProjects = subProjects.filter(s => visibleProjectIds.has(s.id));
@@ -234,6 +235,12 @@
               {#if closedShown}
                 <LogList logs={closedLogs} {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals} {tokens} on:edit />
               {/if}
+            </div>
+          {:else if closedApart}
+            <!-- No closed log (or none matching the filters): the column keeps
+                 its half anyway, so every card is split the same way. -->
+            <div class="logs-side closed-side">
+              <p class="closed-empty">{closedCount === 0 ? 'No closed logs.' : 'No closed logs matching the filters.'}</p>
             </div>
           {/if}
         </div>
@@ -435,12 +442,12 @@
   }
   .type-option:hover { background: rgba(255,255,255,0.15); }
 
-  /* Logs: the open logs list on the left; on the Project view, when the
-     project has closed logs, a closed column on the right (half each). The
-     closed column always takes its half: folded, it is an empty dashed area
-     with its toggle at the top (the whole area toggles); unfolded, the closed
-     logs show in it. Nothing here may clip, so the log cards' shadows and
-     rounded corners show. */
+  /* Logs: the open logs list on the left; on the Project view, a closed
+     column on the right (half each), even when the project has no closed log.
+     The closed column always takes its half: folded, it is an empty dashed
+     area with its toggle at the top (the whole area toggles); unfolded, the
+     closed logs show in it; with no closed log, it only says so. Nothing here
+     may clip, so the log cards' shadows and rounded corners show. */
   .logs-area {
     display: flex; gap: 10px;
     padding: 8px 10px;
@@ -479,6 +486,11 @@
   .closed-count { font-weight: 700; color: var(--text); }
   .closed-action { margin-left: auto; font-size: 11px; }
   .closed-toggle:hover .closed-action { color: var(--accent); }
+  /* Same spot and size as the toggle's text, but not clickable. */
+  .closed-empty {
+    margin: 0; padding: 4px 8px;
+    font-size: 12px; font-weight: 500; color: var(--text-muted);
+  }
 
   .empty {
     font-size: 12px; color: var(--text-muted);
