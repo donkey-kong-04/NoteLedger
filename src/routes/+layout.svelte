@@ -51,6 +51,11 @@
     --border:       #e5e7eb;
     --project-header: #ccd2dd;
     --bg:           #f3f4f6;
+    /* "Me": the person set as the user on the People page — their chips,
+       their logs and their projects stand out in this color everywhere. */
+    --me:           #c026d3;
+    --me-text:      #a21caf;
+    --me-soft:      rgba(192,38,211,0.10);
     height: 100vh;
     display: flex;
     flex-direction: column;
@@ -111,5 +116,7 @@
     --border:       #374151;
     --project-header: #374151;
     --bg:           #111827;
+    --me-text:      #f0abfc;
+    --me-soft:      rgba(217,70,239,0.16);
   }
 </style>

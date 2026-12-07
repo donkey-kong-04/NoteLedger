@@ -9,13 +9,13 @@ fn count_label(n: i64, word: &str) -> String {
     if n == 1 { format!("1 {}", word) } else { format!("{} {}s", n, word) }
 }
 
-/// Everyone, A-Z by name (case-insensitive).
+/// Everyone: the user first ("me"), then A-Z by name (case-insensitive).
 pub fn list_all(conn: &Connection) -> Result<Vec<Person>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, email, position FROM people ORDER BY name COLLATE NOCASE, id"
+        "SELECT id, name, email, position, is_me FROM people ORDER BY is_me DESC, name COLLATE NOCASE, id"
     )?;
     let rows: Result<Vec<Person>> = stmt.query_map([], |r| {
-        Ok(Person { id: r.get(0)?, name: r.get(1)?, email: r.get(2)?, position: r.get(3)? })
+        Ok(Person { id: r.get(0)?, name: r.get(1)?, email: r.get(2)?, position: r.get(3)?, is_me: r.get(4)? })
     })?.collect();
     rows
 }
@@ -29,21 +29,35 @@ fn cleaned(person: &Person) -> Result<(String, String, String)> {
     Ok((name.to_string(), person.email.trim().to_string(), person.position.trim().to_string()))
 }
 
+/// Only one person can be the user: saving someone as "me" takes it off
+/// whoever had it.
+fn clear_me_except(conn: &Connection, keep_id: i64) -> Result<()> {
+    conn.execute("UPDATE people SET is_me = 0 WHERE is_me = 1 AND id != ?1", params![keep_id])?;
+    Ok(())
+}
+
 pub fn insert(conn: &Connection, person: &Person) -> Result<i64> {
     let (name, email, position) = cleaned(person)?;
-    conn.execute(
-        "INSERT INTO people (name, email, position) VALUES (?1, ?2, ?3)",
-        params![name, email, position],
+    let tx = conn.unchecked_transaction()?;
+    if person.is_me { clear_me_except(&tx, 0)?; }
+    tx.execute(
+        "INSERT INTO people (name, email, position, is_me) VALUES (?1, ?2, ?3, ?4)",
+        params![name, email, position, person.is_me],
     )?;
-    Ok(conn.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    tx.commit()?;
+    Ok(id)
 }
 
 pub fn update(conn: &Connection, person: &Person) -> Result<()> {
     let (name, email, position) = cleaned(person)?;
-    conn.execute(
-        "UPDATE people SET name = ?1, email = ?2, position = ?3 WHERE id = ?4",
-        params![name, email, position, person.id],
+    let tx = conn.unchecked_transaction()?;
+    if person.is_me { clear_me_except(&tx, person.id)?; }
+    tx.execute(
+        "UPDATE people SET name = ?1, email = ?2, position = ?3, is_me = ?4 WHERE id = ?5",
+        params![name, email, position, person.is_me, person.id],
     )?;
+    tx.commit()?;
     Ok(())
 }
 

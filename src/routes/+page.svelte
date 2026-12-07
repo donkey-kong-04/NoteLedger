@@ -2,10 +2,10 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import LogEditor from '$lib/components/LogEditor.svelte';
-  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate, logsHidden, people } from '$lib/store';
+  import { settings, picklists, logs, loadAll, liveProjects, pendingProjectFocus, moveProjectDate, moveProjectsDates, moveLogDueDate, logsHidden, people, me } from '$lib/store';
   import type { Log, Project, PicklistValue, Person } from '$lib/types';
   import { deadlineLevel, projectPath } from '$lib/types';
-  import { peopleByIds } from '$lib/people';
+  import { peopleByIds, includesMe } from '$lib/people';
   import { computeVisibility, displayedProjectIds } from '$lib/filters';
   import { densityStyle } from '$lib/density';
   import { dateKey, parseDateKey, isWeekend, addDays, mondayOf, sameWeekdayInWeekOf, addWeeks, weeksBetween, shownWeeks, groupWeeksByMonth, groupByDate, calendarLogsByProject, monthIndexOf, monthIndexOfKey, fromMonthIndex } from '$lib/calendar';
@@ -53,7 +53,7 @@
 
   // Takes the people list so the tooltip updates with it.
   function logTooltip(log: Log, allPeople: Person[]): string {
-    const assignees = peopleByIds(log.person_ids ?? [], allPeople).map(p => p.name);
+    const assignees = peopleByIds(log.person_ids ?? [], allPeople).map(p => p.is_me ? `${p.name} (you)` : p.name);
     return `${log.title}\n${log.due_date ? `Due ${fmtDay(log.due_date)}` : 'No due date'}`
       + (assignees.length ? ` · assigned to ${assignees.join(', ')}` : '')
       + ' · click to edit · right-click to move the log by weeks';
@@ -448,6 +448,12 @@
         <span class="due-green">later</span>
         <span class="due-none">no date</span>
       </span>
+      {#if $me && !$logsHidden}
+        <span class="legend legend-me" title="Logs assigned to {$me.name} (you) and projects you are on">
+          <svg class="me-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" /><circle cx="8" cy="6.1" r="2.3" fill="#fff" /><path d="M3.9 12.6c.6-2 2.2-3.1 4.1-3.1s3.5 1.1 4.1 3.1z" fill="#fff" /></svg>
+          me
+        </span>
+      {/if}
     </div>
     <div class="header-right">
       <label class="weekend-toggle" title="Saturdays and Sundays are always shown while a log falls on one, so nothing on a wrong date is missed">
@@ -484,6 +490,7 @@
               >
                 <span class="day-num">{dayLabel(day, wi === 0 && di === 0)}</span>
                 {#each cardsByDate.get(key) ?? [] as card (card.project.id)}
+                  {@const onProject = includesMe(card.project.person_ids, $me)}
                   <!-- One card per project: its path on top (click: Project view; +: new
                        log in it), then its open logs, whatever their due date (click to
                        edit; titles colored by due date). Drag the card to move the
@@ -500,9 +507,11 @@
                     <div class="card-head">
                       <button
                         class="card-project"
-                        title="Open {card.path} in the Project view&#10;Drag to move the project · right-click to move it by weeks"
+                        title="Open {card.path} in the Project view{onProject ? ' · you are on this project' : ''}&#10;Drag to move the project · right-click to move it by weeks"
                         on:click={() => openProjectView(card.project.id)}
-                      >{card.path}</button>
+                      ><!-- The user is on the project: the "me" icon before its path. -->{#if onProject}<svg
+                          class="me-icon" viewBox="0 0 16 16" aria-label="You are on this project"
+                        ><circle cx="8" cy="8" r="8" /><circle cx="8" cy="6.1" r="2.3" fill="#fff" /><path d="M3.9 12.6c.6-2 2.2-3.1 4.1-3.1s3.5 1.1 4.1 3.1z" fill="#fff" /></svg>{/if}{card.path}</button>
                       {#if !$logsHidden}
                       <button
                         class="card-add" title="New log in {card.path}" aria-label="New log in {card.path}"
@@ -513,13 +522,18 @@
                     </div>
                     <!-- Screen-sharing mode (tray icon): project names only. -->
                     {#each $logsHidden ? [] : card.logs as log (log.id)}
+                      {@const mine = includesMe(log.person_ids, $me)}
                       <button
                         class="card-log {dueClass(log)}"
+                        class:mine
                         title={logTooltip(log, $people)}
                         on:contextmenu|preventDefault|stopPropagation={e => openCardMenu(e, { kind: 'log', log })}
                         on:click={() => onLogClick(log)}
-                      ><!-- Assigned to someone: people icon before the title
-                            (same icon as the Project view log cards; names in the tooltip). -->{#if log.person_ids?.length}<svg
+                      ><!-- Assigned to the user: the filled "me" icon and a tinted row.
+                            Assigned to others only: people icon before the title
+                            (same icon as the Project view log cards; names in the tooltip). -->{#if mine}<svg
+                          class="log-people-icon me-icon" viewBox="0 0 16 16" aria-label="Assigned to you"
+                        ><circle cx="8" cy="8" r="8" /><circle cx="8" cy="6.1" r="2.3" fill="#fff" /><path d="M3.9 12.6c.6-2 2.2-3.1 4.1-3.1s3.5 1.1 4.1 3.1z" fill="#fff" /></svg>{:else if log.person_ids?.length}<svg
                           class="log-people-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-label="Assigned"
                         ><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" /></svg>{/if}{log.title}</button>
                     {/each}
@@ -912,6 +926,22 @@
     display: inline-block; width: 12px; height: 12px;
     margin-right: 4px; vertical-align: -1px;
   }
+
+  /* The user ("me"): a filled icon in the "me" color before the log title or
+     the project path, and a tinted row for their logs. */
+  .me-icon {
+    display: inline-block; width: 12px; height: 12px;
+    margin-right: 4px; vertical-align: -1px;
+    fill: var(--me);
+  }
+  .log-people-icon.me-icon { width: 13px; height: 13px; vertical-align: -2px; }
+  .card-log.mine {
+    background: var(--me-soft);
+    box-shadow: inset 3px 0 0 var(--me);
+  }
+  .card-log.mine:hover { background: color-mix(in srgb, var(--me) 20%, transparent); }
+  .legend-me { align-items: center; gap: 4px; color: var(--me-text); }
+  .legend-me .me-icon { margin-right: 0; vertical-align: 0; }
 
   /* Due-date colors (log titles and the header legend). */
   .due-red    { color: var(--due-red); }

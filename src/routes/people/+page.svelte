@@ -65,10 +65,10 @@
           </thead>
           <tbody>
             {#each shown as p (p.id)}
-              <tr class="person-row" role="button" tabindex="0"
+              <tr class="person-row" class:me={p.is_me} role="button" tabindex="0"
                 on:click={() => openEdit(p)}
                 on:keydown={e => e.key === 'Enter' && openEdit(p)}>
-                <td class="col-name">{p.name}</td>
+                <td class="col-name">{p.name}{#if p.is_me}<span class="me-badge" title="This is you">Me</span>{/if}</td>
                 <td class="col-pos">{p.position}</td>
                 <td class="col-email">{p.email}</td>
                 <td class="col-num">{projectCounts.get(p.id) ?? 0}</td>
@@ -80,7 +80,8 @@
         {#if shown.length === 0}
           <p class="no-match">No one matches “{query.trim()}”.</p>
         {/if}
-        <p class="footnote">Just for you: nobody is ever notified.</p>
+        <p class="footnote">Just for you: nobody is ever notified.
+          {#if !$people.some(p => p.is_me)}Open your own entry and tick <strong>This is me</strong> to see your projects and logs in color.{/if}</p>
       </div>
     {/if}
   </main>
@@ -155,6 +156,18 @@
   .person-row:last-child td { border-bottom: none; }
   .person-row:hover td { background: var(--row-hover); }
   .person-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* The user ("me"): listed first, with a colored bar and badge. */
+  .person-row.me td { background: var(--me-soft); }
+  .person-row.me td:first-child { box-shadow: inset 3px 0 0 var(--me); }
+  .person-row.me:hover td { background: color-mix(in srgb, var(--me) 18%, transparent); }
+  .person-row.me .col-name { color: var(--me-text); }
+  .me-badge {
+    margin-left: 8px; padding: 1px 7px;
+    background: var(--me); color: #fff;
+    border-radius: 999px;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    vertical-align: 1px;
+  }
   .col-name { width: 26%; }
   .person-row .col-name { font-weight: 600; }
   .col-pos { width: 24%; }

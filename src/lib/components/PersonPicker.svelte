@@ -88,7 +88,8 @@
           on:mousedown|preventDefault={() => pick(p)}
           on:mouseenter={() => { active = i; }}
         >
-          <span class="opt-name">{p.name}</span>
+          <span class="opt-name" class:me={p.is_me}>{p.name}</span>
+          {#if p.is_me}<span class="opt-me">Me</span>{/if}
           {#if p.position}<span class="opt-pos">{p.position}</span>{/if}
           {#if p.email}<span class="opt-email">{p.email}</span>{/if}
         </button>
@@ -137,6 +138,13 @@
   }
   .option.active { background: var(--surface-2); outline: 1px solid var(--accent); outline-offset: -1px; }
   .opt-name { font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .opt-name.me { color: var(--me-text); }
+  .opt-me {
+    align-self: center;
+    padding: 0 6px; border-radius: 999px;
+    background: var(--me); color: #fff;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; line-height: 15px;
+  }
   .opt-pos { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
   .opt-email {
     margin-left: auto; font-size: 11px; color: var(--text-muted);

@@ -207,8 +207,9 @@
     {#if members.length > 0}
       <div class="members">
         {#each members as person (person.id)}
-          <div class="member-row">
+          <div class="member-row" class:me={person.is_me}>
             <span class="member-name">{person.name}</span>
+            {#if person.is_me}<span class="me-tag">Me</span>{/if}
             {#if person.position}<span class="member-pos">{person.position}</span>{/if}
             <button type="button" class="member-remove" on:click={() => removeMember(person.id)}
               title="Remove {person.name} from the project" aria-label="Remove {person.name}">✕</button>
@@ -352,7 +353,14 @@
     padding: 5px 6px 5px 10px;
     font-size: 13px;
   }
+  .member-row.me { background: var(--me-soft); border-color: var(--me); }
   .member-name { font-weight: 600; color: var(--text); }
+  .member-row.me .member-name { color: var(--me-text); }
+  .me-tag {
+    padding: 0 6px; border-radius: 999px;
+    background: var(--me); color: #fff;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; line-height: 16px;
+  }
   .member-pos { color: var(--text-muted); }
   .member-remove {
     margin-left: auto;

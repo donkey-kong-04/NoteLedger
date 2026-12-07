@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
-  import { createPerson, updatePerson, deletePerson, projects, logs, logsHidden, pendingProjectFocus } from '../store';
+  import { createPerson, updatePerson, deletePerson, projects, logs, logsHidden, pendingProjectFocus, me } from '../store';
   import type { Person, Project } from '../types';
   import { compareLogs, contrastText, deadlineColor, projectPath } from '../types';
 
@@ -10,7 +10,7 @@
   const dispatch = createEventDispatcher();
   const isNew = !person?.id;
 
-  let draft: Person = person ? { ...person } : { id: 0, name: '', email: '', position: '' };
+  let draft: Person = person ? { ...person } : { id: 0, name: '', email: '', position: '', is_me: false };
   let confirmDelete = false;
   let error = '';
   let saving = false;
@@ -22,6 +22,8 @@
   });
 
   $: canSave = !!draft.name.trim() && !saving;
+  // Someone else is "me" now: ticking the box here moves it to this person.
+  $: otherMe = $me && $me.id !== draft.id ? $me : undefined;
 
   // Where the person appears (existing person only). Templates are listed too:
   // they also keep the person from being deleted.
@@ -106,6 +108,22 @@
         autocomplete="off" spellcheck="false" on:keydown={onFieldKeydown} />
     </div>
     <p class="hint">Just for you: nobody is ever notified. The <strong>Email</strong> buttons on projects and logs only open a draft in your mail app.</p>
+
+    <label class="me-toggle" class:on={draft.is_me}>
+      <input type="checkbox" bind:checked={draft.is_me} />
+      <span class="me-toggle-text">
+        <span class="me-toggle-title">This is me</span>
+        <span class="me-toggle-hint">
+          {#if draft.is_me && otherMe}
+            Saving moves “me” from {otherMe.name} to this person.
+          {:else if otherMe}
+            {otherMe.name} is set as you now.
+          {:else}
+            Shown in its own color on projects, logs and the Calendar, with an <strong>Assign me</strong> button in the Log Editor.
+          {/if}
+        </span>
+      </span>
+    </label>
 
     {#if !isNew}
       <div class="section-title">Projects <span class="section-count">{personProjects.length}</span></div>
@@ -215,6 +233,21 @@
   input:focus { border-color: var(--accent); }
   input.invalid { border-color: #ef4444; }
   .hint { font-size: 12px; color: var(--text-muted); margin: -8px 0 0; line-height: 1.5; }
+  .me-toggle {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-2);
+    text-transform: none; letter-spacing: 0; font-weight: 400;
+    cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  }
+  .me-toggle:hover { border-color: var(--me); }
+  .me-toggle.on { border-color: var(--me); background: var(--me-soft); }
+  .me-toggle input { width: auto; margin: 2px 0 0; accent-color: var(--me); cursor: pointer; }
+  .me-toggle-text { display: flex; flex-direction: column; gap: 2px; }
+  .me-toggle-title { font-size: 14px; font-weight: 600; color: var(--text); }
+  .me-toggle.on .me-toggle-title { color: var(--me-text); }
+  .me-toggle-hint { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
   .error { font-size: 13px; color: #ef4444; background: rgba(239,68,68,0.08); border-radius: 6px; padding: 8px 12px; margin: 0; }
 
   .section-title {

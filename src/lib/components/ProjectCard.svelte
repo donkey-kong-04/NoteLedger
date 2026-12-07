@@ -199,7 +199,7 @@
             <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" stroke-linecap="round" />
           </svg>
           {#each members as person (person.id)}
-            <span class="person-chip" title={memberTitle(person)}>
+            <span class="person-chip" class:me={person.is_me} title={memberTitle(person) + (person.is_me ? '\n(you)' : '')}>
               <span class="person-name">{person.name}</span>
               {#if person.position}<span class="person-pos">{person.position}</span>{/if}
             </span>
@@ -539,4 +539,7 @@
   }
   .person-name { font-weight: 600; }
   .person-pos { font-size: 11px; color: var(--text-muted); }
+  /* The user ("me"): a solid chip in the "me" color, listed first. */
+  .person-chip.me { background: var(--me); border-color: var(--me); color: #fff; }
+  .person-chip.me .person-pos { color: rgba(255,255,255,0.85); }
 </style>

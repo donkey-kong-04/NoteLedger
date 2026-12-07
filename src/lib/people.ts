@@ -4,9 +4,23 @@ import type { Person } from './types';
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
-/** A-Z by name (case-insensitive, "Ann 2" before "Ann 10"), then email, then id. */
+/**
+ * The user ("me") first, then A-Z by name (case-insensitive, "Ann 2" before
+ * "Ann 10"), then email, then id.
+ */
 export function comparePeople(a: Person, b: Person): number {
-  return collator.compare(a.name, b.name) || collator.compare(a.email, b.email) || a.id - b.id;
+  return Number(!!b.is_me) - Number(!!a.is_me)
+    || collator.compare(a.name, b.name) || collator.compare(a.email, b.email) || a.id - b.id;
+}
+
+/** The person who is the user, if one is set on the People page. */
+export function findMe(all: Person[]): Person | undefined {
+  return all.find(p => p.is_me);
+}
+
+/** Whether the user ("me") is among these person ids. */
+export function includesMe(ids: number[] | undefined, me: Person | undefined): boolean {
+  return !!me && !!ids?.includes(me.id);
 }
 
 /**

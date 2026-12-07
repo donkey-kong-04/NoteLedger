@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 16;
+pub const LATEST_VERSION: i64 = 17;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -371,6 +371,24 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             }
         }
         conn.execute_batch("PRAGMA user_version = 16;")?;
+    }
+
+    if version < 17 {
+        // `is_me`: the person who is the user (set on the People page), shown
+        // in its own color wherever they appear and offered as "Assign me" in
+        // the Log Editor. At most one person: the partial unique index refuses
+        // a second (people_repo clears the old one first).
+        let has_col: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('people') WHERE name = 'is_me'",
+            [], |r| r.get(0),
+        )?;
+        if !has_col {
+            conn.execute_batch("ALTER TABLE people ADD COLUMN is_me BOOLEAN NOT NULL DEFAULT 0;")?;
+        }
+        conn.execute_batch("
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_people_one_me ON people(is_me) WHERE is_me = 1;
+            PRAGMA user_version = 17;
+        ")?;
     }
 
     Ok(())

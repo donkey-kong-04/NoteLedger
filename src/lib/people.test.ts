@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { Person } from './types';
 import {
-  comparePeople, personMatches, pickablePeople, peopleByIds,
+  comparePeople, findMe, includesMe, personMatches, pickablePeople, peopleByIds,
   emailsOf, mailtoSeparator, mailtoUrl,
 } from './people';
 
 function person(id: number, name: string, extra: Partial<Person> = {}): Person {
-  return { id, name, email: `${name.toLowerCase()}@example.com`, position: '', ...extra };
+  return { id, name, email: `${name.toLowerCase()}@example.com`, position: '', is_me: false, ...extra };
 }
 
 const ann = person(1, 'Ann', { position: 'Developer' });
@@ -17,6 +17,25 @@ describe('comparePeople', () => {
   it('sorts by name, ignoring case, with natural numbers', () => {
     const list = [person(1, 'Ann 10'), person(2, 'bob'), person(3, 'ann 2'), person(4, 'Al')];
     expect(list.sort(comparePeople).map(p => p.name)).toEqual(['Al', 'ann 2', 'Ann 10', 'bob']);
+  });
+
+  it('puts the user ("me") first', () => {
+    const list = [person(1, 'Ann'), person(2, 'Zoe', { is_me: true }), person(3, 'Bob')];
+    expect(list.sort(comparePeople).map(p => p.name)).toEqual(['Zoe', 'Ann', 'Bob']);
+  });
+});
+
+describe('findMe / includesMe', () => {
+  const zoe = person(9, 'Zoe', { is_me: true });
+  it('finds the person set as me, if any', () => {
+    expect(findMe([ann, zoe, bob])).toBe(zoe);
+    expect(findMe([ann, bob])).toBeUndefined();
+  });
+  it('tells whether me is among the ids', () => {
+    expect(includesMe([1, 9], zoe)).toBe(true);
+    expect(includesMe([1, 2], zoe)).toBe(false);
+    expect(includesMe([9], undefined)).toBe(false);   // nobody set as me
+    expect(includesMe(undefined, zoe)).toBe(false);
   });
 });
 

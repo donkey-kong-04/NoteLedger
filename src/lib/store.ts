@@ -2,6 +2,7 @@ import { writable, derived } from 'svelte/store';
 import type { Writable } from 'svelte/store';
 import { parseSearchTokens, logMatchesSearch } from './search';
 import { logMatchesSlot, computeVisibility } from './filters';
+import { findMe } from './people';
 import { invoke } from '@tauri-apps/api/core';
 import type { UserSettings, PicklistValue, Log, Project, ProjectLink, ValueLink, Person } from './types';
 
@@ -19,8 +20,10 @@ export const projects = writable<Project[]>([]);
 export const logs = writable<Log[]>([]);
 export const projectLinks = writable<ProjectLink[]>([]);
 export const valueLinks = writable<ValueLink[]>([]);
-// Everyone in the People list, A-Z (as the server returns them).
+// Everyone in the People list, the user first then A-Z (as the server returns them).
 export const people = writable<Person[]>([]);
+// The person who is the user (People page → "This is me"), if any.
+export const me = derived(people, findMe);
 
 // Set before navigating to the Project view to have it clear its filters and
 // focus the project filter on this project (used after cloning a template and

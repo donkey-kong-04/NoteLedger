@@ -6,7 +6,7 @@
   import EmailButton from './EmailButton.svelte';
   import type { Log, PicklistValue, Project } from '../types';
   import { CAT_COLORS, sortedProjectOptions } from '../types';
-  import { createLog, updateLog, deleteLog, createPicklistValue, picklists, logsHidden, people } from '../store';
+  import { createLog, updateLog, deleteLog, createPicklistValue, picklists, logsHidden, people, me } from '../store';
   import { peopleByIds } from '../people';
   import { addWeeks, nextWeekday } from '../calendar';
 
@@ -93,6 +93,8 @@
   function unassign(id: number) {
     draft = { ...draft, person_ids: draft.person_ids.filter(x => x !== id) };
   }
+  // "Assign me": one click for the person set as "This is me" on the People page.
+  $: canAssignMe = !!$me && !draft.person_ids.includes($me.id);
 
   function toggleCat(slot: 1|2|3|4, id: number) {
     const key = `category${slot}_ids` as const;
@@ -253,8 +255,9 @@ if (isNew) {
       {#if assignees.length > 0}
         <div class="assignees">
           {#each assignees as p (p.id)}
-            <span class="assignee" title={[p.name, p.position, p.email].filter(Boolean).join(' · ')}>
+            <span class="assignee" class:me={p.is_me} title={[p.name, p.position, p.email].filter(Boolean).join(' · ')}>
               <span class="assignee-name">{p.name}</span>
+              {#if p.is_me}<span class="me-tag">Me</span>{/if}
               {#if p.position}<span class="assignee-pos">{p.position}</span>{/if}
               <button type="button" class="assignee-x" on:click={() => unassign(p.id)}
                 title="Unassign {p.name}" aria-label="Unassign {p.name}">×</button>
@@ -262,9 +265,21 @@ if (isNew) {
           {/each}
         </div>
       {/if}
-      <PersonPicker id="log-assign" pickedIds={draft.person_ids}
-        placeholder={assignees.length ? 'Assign someone else…' : 'Assign to someone…'}
-        on:pick={e => assign(e.detail.id)} />
+      <div class="assign-row">
+        <PersonPicker id="log-assign" pickedIds={draft.person_ids}
+          placeholder={assignees.length ? 'Assign someone else…' : 'Assign to someone…'}
+          on:pick={e => assign(e.detail.id)} />
+        {#if canAssignMe && $me}
+          <button type="button" class="assign-me" on:click={() => $me && assign($me.id)}
+            title="Assign this log to {$me.name} (you)">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="8" cy="5.5" r="3" />
+              <path d="M2.5 14.25c.6-3.1 2.9-4.85 5.5-4.85s4.9 1.75 5.5 4.85z" />
+            </svg>
+            Assign me
+          </button>
+        {/if}
+      </div>
     </div>
 
     <div class="section-title">Categories</div>
@@ -449,8 +464,29 @@ if (isNew) {
     padding: 2px 4px 2px 10px;
     font-size: 12px; color: var(--text);
   }
+  .assignee.me { background: var(--me-soft); border-color: var(--me); }
   .assignee-name { font-weight: 600; }
+  .assignee.me .assignee-name { color: var(--me-text); }
   .assignee-pos { color: var(--text-muted); }
+  .me-tag {
+    padding: 0 6px; border-radius: 999px;
+    background: var(--me); color: #fff;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; line-height: 16px;
+  }
+  /* The picker takes the room; "Assign me" sits at the end of its input. */
+  .assign-row { display: flex; align-items: flex-start; gap: 6px; }
+  .assign-row > :global(.person-picker) { flex: 1; min-width: 0; }
+  .assign-me {
+    flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 32px; padding: 0 12px;
+    background: var(--me-soft); color: var(--me-text);
+    border: 1px solid var(--me); border-radius: 8px;
+    font-size: 13px; font-weight: 600; font-family: inherit; white-space: nowrap;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+  }
+  .assign-me svg { width: 13px; height: 13px; }
+  .assign-me:hover, .assign-me:focus-visible { background: var(--me); color: #fff; outline: none; }
   .assignee-x {
     width: 18px; height: 18px; border-radius: 50%;
     border: none; background: none; cursor: pointer;

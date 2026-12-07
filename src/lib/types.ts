@@ -24,6 +24,8 @@ export interface Person {
   name: string;
   email: string;
   position: string;
+  /** This person is the user ("me"): at most one person. */
+  is_me: boolean;
 }
 
 export interface Project {

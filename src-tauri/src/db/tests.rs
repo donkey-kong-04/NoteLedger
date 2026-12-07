@@ -481,7 +481,7 @@ fn log_type_calendar_display_can_be_toggled() {
 // ── People ────────────────────────────────────────────────────────────────────
 
 fn person(name: &str, position: &str) -> Person {
-    Person { id: 0, name: name.into(), email: format!("{}@example.com", name.to_lowercase()), position: position.into() }
+    Person { id: 0, name: name.into(), email: format!("{}@example.com", name.to_lowercase()), position: position.into(), is_me: false }
 }
 
 fn people_of(conn: &Connection, project_id: i64) -> Vec<i64> {
@@ -701,4 +701,55 @@ fn migration_v16_drops_the_position_snapshot_and_keeps_project_people() {
         .query_map([], |r| r.get(0)).unwrap().map(|c| c.unwrap()).collect();
     assert_eq!(cols, vec!["project_id", "person_id"]);
     assert_eq!(people_of(&conn, pid), vec![alice], "membership survives the migration");
+}
+
+#[test]
+fn only_one_person_is_me_and_is_listed_first() {
+    let conn = mem();
+    let alice = people_repo::insert(&conn, &person("Alice", "")).unwrap();
+    people_repo::insert(&conn, &Person { is_me: true, ..person("Zoe", "") }).unwrap();
+    let names = |conn: &Connection| -> Vec<(String, bool)> {
+        people_repo::list_all(conn).unwrap().into_iter().map(|p| (p.name, p.is_me)).collect()
+    };
+    assert_eq!(names(&conn), vec![("Zoe".into(), true), ("Alice".into(), false)], "me first, then A-Z");
+
+    // Saving Alice as me takes it off Zoe.
+    people_repo::update(&conn, &Person { id: alice, is_me: true, ..person("Alice", "") }).unwrap();
+    assert_eq!(names(&conn), vec![("Alice".into(), true), ("Zoe".into(), false)]);
+
+    // A new person saved as me takes it too.
+    let bob = people_repo::insert(&conn, &Person { is_me: true, ..person("Bob", "") }).unwrap();
+    let me: Vec<i64> = people_repo::list_all(&conn).unwrap().into_iter().filter(|p| p.is_me).map(|p| p.id).collect();
+    assert_eq!(me, vec![bob]);
+
+    // Unticking leaves nobody as me; the index refuses two at the database level.
+    people_repo::update(&conn, &Person { id: bob, ..person("Bob", "") }).unwrap();
+    assert!(people_repo::list_all(&conn).unwrap().iter().all(|p| !p.is_me));
+    assert!(conn.execute("UPDATE people SET is_me = 1", []).is_err());
+}
+
+#[test]
+fn migration_v17_adds_is_me_to_a_v16_db() {
+    let conn = mem();
+    let alice = people_repo::insert(&conn, &person("Alice", "Dev")).unwrap();
+    // Rebuild the v16 people table (no is_me column) with the same rows.
+    conn.execute_batch("
+        PRAGMA foreign_keys = OFF;
+        DROP INDEX idx_people_one_me;
+        CREATE TABLE people_old (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            email TEXT NOT NULL DEFAULT '', position TEXT NOT NULL DEFAULT '');
+        INSERT INTO people_old (id, name, email, position) SELECT id, name, email, position FROM people;
+        DROP TABLE people;
+        ALTER TABLE people_old RENAME TO people;
+        PRAGMA foreign_keys = ON;
+        PRAGMA user_version = 16;
+    ").unwrap();
+    schema::migrate(&conn).unwrap();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, schema::LATEST_VERSION);
+    let all = people_repo::list_all(&conn).unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, alice);
+    assert!(!all[0].is_me, "nobody is me until the user says so");
+    assert!(conn.execute("UPDATE people SET is_me = 1 WHERE id = ?1", [alice]).is_ok());
 }

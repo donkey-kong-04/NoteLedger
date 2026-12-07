@@ -8,9 +8,9 @@
   import EmailButton from './EmailButton.svelte';
   import { createEventDispatcher } from 'svelte';
   import { deadlineColor, contrastText, handleLinkClick, openSinceLabel, hasRichText } from '../types';
-  import { people, settings, closedPointsFlipped, toggleClosedPoints } from '../store';
+  import { people, me, settings, closedPointsFlipped, toggleClosedPoints } from '../store';
   import type { Log, PicklistValue } from '../types';
-  import { peopleByIds } from '../people';
+  import { peopleByIds, includesMe } from '../people';
   import { sanitizeHtml } from '../sanitize';
   import { highlightSegments, highlightHtml } from '../search';
 
@@ -60,6 +60,7 @@
     <div
       class="log-dialog"
       class:log-closed={log.is_closed}
+      class:mine={includesMe(log.person_ids, $me)}
       on:click={() => dispatch('edit', log)}
       role="button" tabindex="0"
       on:keydown={e => e.key === 'Enter' && dispatch('edit', log)}
@@ -104,7 +105,7 @@
               </svg>
               <div class="ld-chips">
                 {#each assignees as person (person.id)}
-                  <span class="ld-chip" title={person.position ? `${person.name} — ${person.position}` : person.name}>{person.name}</span>
+                  <span class="ld-chip" class:me={person.is_me} title={(person.position ? `${person.name} — ${person.position}` : person.name) + (person.is_me ? ' (you)' : '')}>{person.name}</span>
                 {/each}
               </div>
               <div class="ld-actions">
@@ -280,5 +281,12 @@
     font-size: 11px; font-weight: 500; line-height: 15px; color: var(--text);
     white-space: nowrap;
   }
+  .ld-chip.me { background: var(--me); border-color: var(--me); color: #fff; font-weight: 600; }
+
+  /* Assigned to the user ("me"): a bar in the "me" color down the left edge,
+     so their logs stand out from across the page. */
+  .log-dialog.mine { border-left: 4px solid var(--me); }
+  .log-dialog.mine .ld-header { border-top-left-radius: 4px; }
+  .log-dialog.mine .ld-header:only-child { border-radius: 4px 7px 7px 4px; }
   .ld-actions { flex-shrink: 0; display: flex; align-items: center; margin: -1px 0; }
 </style>

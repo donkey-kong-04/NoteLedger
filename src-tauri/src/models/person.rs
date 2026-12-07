@@ -10,4 +10,7 @@ pub struct Person {
     pub email: String,
     #[serde(default)]
     pub position: String,
+    /// This person is the user. At most one person at a time.
+    #[serde(default)]
+    pub is_me: bool,
 }
