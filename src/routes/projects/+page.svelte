@@ -180,6 +180,7 @@
             collapseAll={allCollapsed}
             depth={0}
             closedApart
+            showTimeline
             {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals}
             on:edit={openEdit}
             on:editProject={openEditProject}

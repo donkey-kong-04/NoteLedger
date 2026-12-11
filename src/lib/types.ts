@@ -15,6 +15,9 @@ export interface PicklistValue {
   label: string;
   /** Log types only: whether its open logs show on the Calendar view. */
   show_on_calendar: boolean;
+  /** Log types only: whether its logs (open and closed) show on the event
+   *  timelines — under each project on the Project view and on the Timeline page. */
+  show_on_timeline: boolean;
 }
 
 // Someone the user works with — a record for the user only: nothing is ever

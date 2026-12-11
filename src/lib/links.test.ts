@@ -12,7 +12,7 @@ function project(id: number, extra: Partial<Project> = {}): Project {
 }
 
 const val = (id: number, slot: number, label: string): PicklistValue =>
-  ({ id, picklist_type: `category_${slot}`, label, show_on_calendar: true });
+  ({ id, picklist_type: `category_${slot}`, label, show_on_calendar: true, show_on_timeline: false });
 
 const vlink = (id: number, value_id: number, label: string): ValueLink =>
   ({ id, value_id, label, url: `https://example.com/${id}` });

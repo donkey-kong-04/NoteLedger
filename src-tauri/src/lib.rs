@@ -55,7 +55,8 @@ fn get_all_picklists(state: State<AppState>) -> Result<Vec<PicklistValue>, Strin
 fn create_picklist_value(state: State<AppState>, picklist_type: String, label: String) -> Result<PicklistValue, String> {
     let conn = state.0.lock().unwrap();
     let id = db::picklist_repo::insert(&conn, &picklist_type, &label).map_err(ui_error)?;
-    Ok(PicklistValue { id, picklist_type, label, show_on_calendar: true })
+    // Same as the column defaults: on the Calendar, off the timelines.
+    Ok(PicklistValue { id, picklist_type, label, show_on_calendar: true, show_on_timeline: false })
 }
 
 #[tauri::command]
@@ -68,6 +69,12 @@ fn update_picklist_value(state: State<AppState>, id: i64, label: String) -> Resu
 fn set_log_type_on_calendar(state: State<AppState>, id: i64, show: bool) -> Result<(), String> {
     let conn = state.0.lock().unwrap();
     db::picklist_repo::set_show_on_calendar(&conn, id, show).map_err(ui_error)
+}
+
+#[tauri::command]
+fn set_log_type_on_timeline(state: State<AppState>, id: i64, show: bool) -> Result<(), String> {
+    let conn = state.0.lock().unwrap();
+    db::picklist_repo::set_show_on_timeline(&conn, id, show).map_err(ui_error)
 }
 
 #[tauri::command]
@@ -341,7 +348,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings,
-            get_all_picklists, create_picklist_value, update_picklist_value, set_log_type_on_calendar, delete_picklist_value, replace_log_type,
+            get_all_picklists, create_picklist_value, update_picklist_value, set_log_type_on_calendar, set_log_type_on_timeline, delete_picklist_value, replace_log_type,
             get_projects, create_project, update_project, delete_project, clone_project,
             get_project_links, create_project_link, update_project_link, delete_project_link,
             get_value_links, create_value_link, update_value_link, delete_value_link,

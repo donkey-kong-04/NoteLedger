@@ -3,6 +3,8 @@ import type { Writable } from 'svelte/store';
 import { parseSearchTokens, logMatchesSearch } from './search';
 import { logMatchesSlot, computeVisibility } from './filters';
 import { findMe } from './people';
+import { parseZoom } from './timeline';
+import type { TimelineZoom } from './timeline';
 import { invoke } from '@tauri-apps/api/core';
 import type { UserSettings, PicklistValue, Log, Project, ProjectLink, ValueLink, Person } from './types';
 
@@ -135,6 +137,17 @@ export const filterDrawerOpen = writable(false);
 // "Logs hidden" badge in the nav bar.
 export const logsHidden = writable(false);
 
+// Zoom of the event timelines (Weeks / Months / Quarters), shared by the
+// project cards' timelines and the Timeline page; remembered per machine.
+const TIMELINE_ZOOM_KEY = 'noteledger.timeline.zoom';
+function readTimelineZoom(): TimelineZoom {
+  try { return parseZoom(localStorage.getItem(TIMELINE_ZOOM_KEY)); } catch { return parseZoom(null); }
+}
+export const timelineZoom = writable<TimelineZoom>(readTimelineZoom());
+timelineZoom.subscribe(z => {
+  try { localStorage.setItem(TIMELINE_ZOOM_KEY, z); } catch { /* convenience only */ }
+});
+
 export async function loadAll() {
   const [s, p, pr, l, pl, vl, pe] = await Promise.all([
     invoke<UserSettings>('get_settings'),
@@ -213,6 +226,11 @@ export async function updatePicklistValue(id: number, label: string) {
 export async function setLogTypeOnCalendar(id: number, show: boolean) {
   await invoke('set_log_type_on_calendar', { id, show });
   picklists.update(p => p.map(v => v.id === id ? { ...v, show_on_calendar: show } : v));
+}
+
+export async function setLogTypeOnTimeline(id: number, show: boolean) {
+  await invoke('set_log_type_on_timeline', { id, show });
+  picklists.update(p => p.map(v => v.id === id ? { ...v, show_on_timeline: show } : v));
 }
 
 export async function deletePicklistValue(id: number) {

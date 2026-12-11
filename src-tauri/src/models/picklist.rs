@@ -39,4 +39,8 @@ pub struct PicklistValue {
     pub label: String,
     /// Log types only: whether its open logs show on the Calendar view.
     pub show_on_calendar: bool,
+    /// Log types only: whether its logs (open and closed) show on the event
+    /// timelines (Project view cards and the Timeline page).
+    #[serde(default)]
+    pub show_on_timeline: bool,
 }

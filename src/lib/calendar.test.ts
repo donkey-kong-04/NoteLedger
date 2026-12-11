@@ -197,7 +197,7 @@ describe('calendarLogsByProject', () => {
     category1_ids: [], category2_ids: [], category3_ids: [], category4_ids: [], person_ids: [], ...extra,
   });
   const type = (id: number, show_on_calendar: boolean): PicklistValue =>
-    ({ id, picklist_type: 'log_type', label: `T${id}`, show_on_calendar });
+    ({ id, picklist_type: 'log_type', label: `T${id}`, show_on_calendar, show_on_timeline: false });
 
   it('keeps only open logs whose type shows on the calendar', () => {
     const types = [type(1, true), type(2, false)];

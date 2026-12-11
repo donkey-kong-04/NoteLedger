@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 
 /// The schema version this build migrates up to. Bump this whenever a new
 /// `if version < N` block is added below.
-pub const LATEST_VERSION: i64 = 17;
+pub const LATEST_VERSION: i64 = 18;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -388,6 +388,28 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch("
             CREATE UNIQUE INDEX IF NOT EXISTS idx_people_one_me ON people(is_me) WHERE is_me = 1;
             PRAGMA user_version = 17;
+        ")?;
+    }
+
+    if version < 18 {
+        // Per log type: do its logs (open and closed) show on the event
+        // timelines (under each project on the Project view, and the Timeline
+        // page)? Ticked for the "Event" type only — the seeded type for
+        // important dates (go-live, migration…); new types start unticked.
+        // Only read for log types; category values carry it too but ignore it.
+        let has_col: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('user_customizable_input') WHERE name = 'show_on_timeline'",
+            [], |r| r.get(0),
+        )?;
+        if !has_col {
+            conn.execute_batch(
+                "ALTER TABLE user_customizable_input ADD COLUMN show_on_timeline BOOLEAN NOT NULL DEFAULT 0;"
+            )?;
+        }
+        conn.execute_batch("
+            UPDATE user_customizable_input SET show_on_timeline = 1
+             WHERE type = 'log_type' AND lower(trim(label)) IN ('event', 'events');
+            PRAGMA user_version = 18;
         ")?;
     }
 

@@ -5,6 +5,7 @@
   const tabs = [
     { label: 'Calendar view', href: '/' },
     { label: 'Project view', href: '/projects' },
+    { label: 'Timeline', href: '/timeline' },
     { label: 'Templates', href: '/templates' },
     { label: 'People', href: '/people' },
     { label: 'Settings', href: '/settings' },

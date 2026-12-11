@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settings, picklists, projects, logs, valueLinks, saveSettings, createPicklistValue, updatePicklistValue, setLogTypeOnCalendar, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
+  import { settings, picklists, projects, logs, valueLinks, saveSettings, createPicklistValue, updatePicklistValue, setLogTypeOnCalendar, setLogTypeOnTimeline, deletePicklistValue, replaceLogType, createProject, updateProject, deleteProject } from '$lib/store';
   import { CAT_COLORS } from '$lib/types';
   import type { PicklistValue, Project, Density, ValueLink } from '$lib/types';
   import { dateKey } from '$lib/calendar';
@@ -388,7 +388,7 @@
       {#if activeSection === 'logtypes'}
         <div class="content-section">
           <h3 class="content-title">Log Types</h3>
-          <p class="content-hint">Define the types of logs you can create (e.g. Task, History, Event). The first type is the default for new logs. An unused type can be deleted. A type in use can only be replaced: <em>Replace by…</em> moves all its logs (open and closed) to another type, then deletes it. <em>On calendar</em> sets whether the type's open logs are listed on the Calendar.</p>
+          <p class="content-hint">Define the types of logs you can create (e.g. Task, History, Event). The first type is the default for new logs. An unused type can be deleted. A type in use can only be replaced: <em>Replace by…</em> moves all its logs (open and closed) to another type, then deletes it. <em>On calendar</em> sets whether the type's open logs are listed on the Calendar. <em>On timeline</em> sets whether the type's logs, open and closed, show on the event timelines: under each project on the Project view, and on the Timeline page.</p>
 
           {#if deleteError}
             <p class="delete-error">{deleteError}</p>
@@ -410,6 +410,10 @@
                     <input type="checkbox" on:mousedown={keepFocus} checked={lt.show_on_calendar} on:change={e => setLogTypeOnCalendar(lt.id, e.currentTarget.checked)} />
                     On calendar
                   </label>
+                  <label class="cal-check" title="Show this type's logs (open and closed) on the event timelines: under each project on the Project view, and on the Timeline page">
+                    <input type="checkbox" on:mousedown={keepFocus} checked={lt.show_on_timeline} on:change={e => setLogTypeOnTimeline(lt.id, e.currentTarget.checked)} />
+                    On timeline
+                  </label>
                   <span class="row-btn-slot" aria-hidden="true"></span>
                 {:else if replacingId === lt.id}
                   <div class="replace-edit">
@@ -428,6 +432,10 @@
                   <label class="cal-check" title="List this type's open logs on the Calendar">
                     <input type="checkbox" checked={lt.show_on_calendar} on:change={e => setLogTypeOnCalendar(lt.id, e.currentTarget.checked)} />
                     On calendar
+                  </label>
+                  <label class="cal-check" title="Show this type's logs (open and closed) on the event timelines: under each project on the Project view, and on the Timeline page">
+                    <input type="checkbox" checked={lt.show_on_timeline} on:change={e => setLogTypeOnTimeline(lt.id, e.currentTarget.checked)} />
+                    On timeline
                   </label>
                   {#if used > 0}
                     <button class="row-btn" on:click={() => startReplace(lt.id)} disabled={logTypes.length < 2}

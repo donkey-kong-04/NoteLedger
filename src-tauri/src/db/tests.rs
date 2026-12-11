@@ -478,6 +478,64 @@ fn log_type_calendar_display_can_be_toggled() {
     assert!(picklist_repo::list(&conn, "category_1").unwrap()[0].show_on_calendar);
 }
 
+#[test]
+fn fresh_db_puts_only_the_event_type_on_the_timeline() {
+    let conn = mem();
+    let types = picklist_repo::list(&conn, "log_type").unwrap();
+    let on: Vec<&str> = types.iter().filter(|v| v.show_on_timeline).map(|v| v.label.as_str()).collect();
+    assert_eq!(on, vec!["Event"]);
+}
+
+#[test]
+fn migration_v18_ticks_event_types_for_the_timeline() {
+    let conn = mem();
+    let plural = picklist_repo::insert(&conn, "log_type", "  events ").unwrap();
+    let custom = picklist_repo::insert(&conn, "log_type", "Milestone").unwrap();
+    let cat = picklist_repo::insert(&conn, "category_1", "Event").unwrap();
+    // Rebuild the v17 table (no show_on_timeline column) with the same rows.
+    conn.execute_batch("
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE uci_old (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, label TEXT NOT NULL,
+            show_on_calendar BOOLEAN NOT NULL DEFAULT 1);
+        INSERT INTO uci_old (id, type, label, show_on_calendar)
+            SELECT id, type, label, show_on_calendar FROM user_customizable_input;
+        DROP TABLE user_customizable_input;
+        ALTER TABLE uci_old RENAME TO user_customizable_input;
+        PRAGMA foreign_keys = ON;
+        PRAGMA user_version = 17;
+    ").unwrap();
+    schema::migrate(&conn).unwrap();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, schema::LATEST_VERSION);
+    let types = picklist_repo::list(&conn, "log_type").unwrap();
+    let on = |id: i64| types.iter().find(|v| v.id == id).unwrap().show_on_timeline;
+    let event = types.iter().find(|v| v.label == "Event").unwrap().id;
+    assert!(on(event), "the Event type goes on the timeline");
+    assert!(on(plural), "so does a type named \"events\" (any case, spaces trimmed)");
+    assert!(!on(custom), "other types stay off");
+    assert!(types.iter().filter(|v| v.label == "Task" || v.label == "Decision").all(|v| !v.show_on_timeline));
+    let cats = picklist_repo::list(&conn, "category_1").unwrap();
+    assert!(!cats.iter().find(|v| v.id == cat).unwrap().show_on_timeline, "category values are left alone");
+}
+
+#[test]
+fn log_type_timeline_display_can_be_toggled() {
+    let conn = mem();
+    let t = picklist_repo::insert(&conn, "log_type", "Milestone").unwrap();
+    let get = |conn: &Connection| picklist_repo::list(conn, "log_type").unwrap()
+        .into_iter().find(|v| v.id == t).unwrap().show_on_timeline;
+    assert!(!get(&conn), "new log types start off the timeline");
+    picklist_repo::set_show_on_timeline(&conn, t, true).unwrap();
+    assert!(get(&conn));
+    picklist_repo::set_show_on_timeline(&conn, t, false).unwrap();
+    assert!(!get(&conn));
+
+    // Category values are not affected.
+    let cat = picklist_repo::insert(&conn, "category_1", "C").unwrap();
+    picklist_repo::set_show_on_timeline(&conn, cat, true).unwrap();
+    assert!(!picklist_repo::list(&conn, "category_1").unwrap()[0].show_on_timeline);
+}
+
 // ── People ────────────────────────────────────────────────────────────────────
 
 fn person(name: &str, position: &str) -> Person {

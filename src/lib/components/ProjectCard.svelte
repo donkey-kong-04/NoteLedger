@@ -2,12 +2,14 @@
   import LinkChip from './LinkChip.svelte';
   import EmailButton from './EmailButton.svelte';
   import LogList from './LogList.svelte';
+  import ProjectTimeline from './ProjectTimeline.svelte';
   import { createEventDispatcher } from 'svelte';
   import { compareLogs, projectPath } from '../types';
   import { selProject, searchTokens, settings, logsHidden, people, closedSideShown, toggleClosedSide } from '../store';
   import type { Log, Project, PicklistValue, ProjectLink, ValueLink, Person } from '../types';
   import { peopleByIds } from '../people';
   import { cardLinksOf } from '../links';
+  import { timelineEvents, timelineTypeIds } from '../timeline';
 
   export let project: Project;
   export let subProjects: Project[];
@@ -31,6 +33,10 @@
   // closedSideShown in the store). Off on the Templates page, where closed
   // logs stay in the same list, after the open ones.
   export let closedApart: boolean = false;
+  // Project view: the project's events (logs of the types ticked "On
+  // timeline", open and closed) on a timeline above its logs. Off on the
+  // Templates page.
+  export let showTimeline: boolean = false;
   export let logTypes: PicklistValue[];
   export let cat1Vals: PicklistValue[];
   export let cat2Vals: PicklistValue[];
@@ -71,6 +77,11 @@
   $: openLogs = closedApart ? ownLogs.filter(l => !l.is_closed) : ownLogs;
   $: closedLogs = closedApart ? ownLogs.filter(l => l.is_closed) : [];
   $: closedShown = $closedSideShown(project.id);
+  // Its events pass the same filters as its logs (they are logs).
+  $: events = showTimeline ? timelineEvents(ownLogs, timelineTypeIds(logTypes)) : [];
+  // The events timeline stays on a folded card (folding hides the log lists,
+  // for an overview); only screen-sharing mode hides it.
+  $: showEvents = !$logsHidden && events.length > 0;
 
   $: ownLogsTotal = allLogsTotal.filter(l => Number(l.project_id) === Number(project.id));
   $: openCount = ownLogsTotal.filter(l => !l.is_closed).length;
@@ -167,9 +178,10 @@
     {/if}
   </div>
 
-  <!-- Body: links first, then the logs (hidden while folded): open ones on the
-       left, closed ones on the right. Sub-projects are outside, always visible. -->
-  {#if (hasLinks || hasMembers || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
+  <!-- Body: links first, then people, the events timeline (kept while
+       folded) and the logs (hidden while folded): open logs on the left,
+       closed ones on the right. Sub-projects are outside, always visible. -->
+  {#if (hasLinks || hasMembers || showEvents || (showLogs && ownLogs.length > 0)) && !ancestorOnlyProjectIds.has(project.id)}
     <div class="card-body">
       {#if hasLinks}
         <div class="links-panel">
@@ -205,6 +217,12 @@
             </span>
           {/each}
           <EmailButton recipients={members} subject={projectPath(project.id, allProjects)} what="this project" />
+        </div>
+      {/if}
+
+      {#if showEvents}
+        <div class="events-panel">
+          <ProjectTimeline {events} {tokens} {logTypes} on:edit />
         </div>
       {/if}
 
@@ -264,7 +282,7 @@
         {visibleProjectIds} {ancestorOnlyProjectIds}
         {collapseSignal} {collapseAll}
         depth={depth + 1}
-        {filterable} {closedApart}
+        {filterable} {closedApart} {showTimeline}
         {logTypes} {cat1Vals} {cat2Vals} {cat3Vals} {cat4Vals}
         on:edit
         on:editProject
@@ -527,6 +545,11 @@
   }
   .links-panel + .people-panel { padding-top: 0; }
   .people-panel + .logs-area { padding-top: 0; }
+
+  /* Events timeline — under the links and people, above the logs. */
+  .events-panel { padding: 8px 10px; min-width: 0; }
+  .links-panel + .events-panel, .people-panel + .events-panel { padding-top: 0; }
+  .events-panel + .logs-area { padding-top: 0; }
   .people-icon { width: 14px; height: 14px; color: var(--text-muted); flex-shrink: 0; margin-right: 2px; }
   .person-chip {
     display: inline-flex; align-items: baseline; gap: 5px;
